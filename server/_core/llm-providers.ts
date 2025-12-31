@@ -151,39 +151,59 @@ export async function callLLM(
   preferredProvider?: 'deepseek' | 'dashscope'
 ): Promise<LLMResponse> {
   try {
-    const config = await getAPIConfig(userId);
+    // 测试版本：游客模式 (userId=0) 使用默认配置
+    const isGuestMode = userId === 0;
+    let config;
+    
+    if (isGuestMode) {
+      // 游客模式：使用默认测试配置
+      config = getDefaultTestConfig();
+      config.deepseekKey = process.env.DEFAULT_DEEPSEEK_KEY || '';
+      console.log('[LLM] 游客模式，使用默认 DeepSeek API');
+    } else {
+      config = await getAPIConfig(userId);
+    }
+
+    // 检查是否有可用的 API Key
+    const hasDeepseek = !!config?.deepseekKey;
+    const hasDashscope = !!config?.dashscopeKey;
+    
+    console.log(`[LLM] 配置检查 - userId: ${userId}, isGuest: ${isGuestMode}, hasDeepseek: ${hasDeepseek}, hasDashscope: ${hasDashscope}`);
 
     // 如果指定了首选提供商，优先使用
-    if (preferredProvider === 'deepseek' && config?.deepseekKey) {
+    if (preferredProvider === 'deepseek' && hasDeepseek) {
+      console.log('[LLM] 使用首选提供商: DeepSeek');
       return await callDeepSeek(messages, userId);
     }
-    if (preferredProvider === 'dashscope' && config?.dashscopeKey) {
+    if (preferredProvider === 'dashscope' && hasDashscope) {
+      console.log('[LLM] 使用首选提供商: DashScope');
       return await callDashScope(messages, userId);
     }
 
     // 否则自动选择可用的提供商
-    if (config?.deepseekKey) {
+    if (hasDeepseek) {
       try {
+        console.log('[LLM] 自动选择: DeepSeek');
         return await callDeepSeek(messages, userId);
       } catch (error) {
-        console.warn('DeepSeek 调用失败，尝试通义千问:', error);
-        if (config?.dashscopeKey) {
+        console.warn('[LLM] DeepSeek 调用失败，尝试通义千问:', error);
+        if (hasDashscope) {
           return await callDashScope(messages, userId);
         }
         throw error;
       }
     }
 
-    if (config?.dashscopeKey) {
+    if (hasDashscope) {
+      console.log('[LLM] 自动选择: DashScope');
       return await callDashScope(messages, userId);
     }
 
     throw new Error('未配置任何 LLM 提供商');
   } catch (error) {
-    console.error('LLM 调用失败:', error);
-    // 如果 LLM 调用失败，返回模拟的分析结果
-    console.warn('使用模拟分析结果');
-    return getMockLLMResponse();
+    console.error('[LLM] 调用失败:', error);
+    // 不再使用模拟结果，而是抛出错误让用户知道
+    throw error;
   }
 }
 
