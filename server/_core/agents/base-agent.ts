@@ -239,6 +239,23 @@ ${stockData.low52w ? `52周最低: ${stockData.low52w}` : '52周最低: 数据�
 }
 
 /**
+ * 格式化股票数据简版（用于辩论阶段，减少 token 消耗）
+ */
+export function formatStockDataBrief(state: TradingState): string {
+  const { stockData } = state;
+  
+  return `股票: ${stockData.name} (${stockData.code})
+市场: ${state.market}
+当前价格: ${stockData.price} 元
+涨跌幅: ${stockData.changePercent >= 0 ? '+' : ''}${stockData.changePercent.toFixed(2)}%
+成交量: ${formatNumber(stockData.volume)}
+市盈率: ${stockData.pe ? stockData.pe.toFixed(2) : '数据缺失'}
+市净率: ${stockData.pb ? stockData.pb.toFixed(2) : '数据缺失'}
+52周最高: ${stockData.high52w || '数据缺失'}
+52周最低: ${stockData.low52w || '数据缺失'}`.trim();
+}
+
+/**
  * 格式化数据限制说明（用于特定智能体）
  */
 export function formatDataLimitations(state: TradingState, agentRole: AgentRole): string {

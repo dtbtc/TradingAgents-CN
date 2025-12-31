@@ -90,6 +90,7 @@ export class TradingWorkflow {
   
   /**
    * 执行完整的分析工作流
+   * 注意：整个工作流有 5 分钟超时限制
    */
   async execute(
     stockCode: string,
@@ -102,26 +103,59 @@ export class TradingWorkflow {
     let state = createInitialState(stockCode, market, stockData, llmProvider);
     state.maxDebateRounds = this.options.maxDebateRounds;
     
-    console.log(`[Workflow] 开始分析 ${stockCode}，辩论轮数: ${state.maxDebateRounds}，智能体间隔: ${this.options.agentIntervalMs}ms`);
+    const workflowStartTime = Date.now();
+    console.log(`[Workflow] ========================================`);
+    console.log(`[Workflow] 开始分析 ${stockCode}`);
+    console.log(`[Workflow] 辩论轮数: ${state.maxDebateRounds}`);
+    console.log(`[Workflow] 智能体间隔: ${this.options.agentIntervalMs}ms`);
+    console.log(`[Workflow] 超时限制: ${this.options.timeoutMs}ms`);
+    console.log(`[Workflow] ========================================`);
     
     try {
       // 阶段 1: 分析师分析
+      console.log(`[Workflow] 开始阶段 1: 分析师分析`);
       state = await this.runAnalysisPhase(state, userId);
+      console.log(`[Workflow] 阶段 1 完成，已耗时 ${Math.round((Date.now()-workflowStartTime)/1000)}秒`);
+      
+      // 检查超时
+      if (Date.now() - workflowStartTime > this.options.timeoutMs) {
+        throw new Error('工作流超时');
+      }
       
       // 阶段 2: 研究员初步观点
+      console.log(`[Workflow] 开始阶段 2: 研究员初步观点`);
       state = await this.runResearchPhase(state, userId);
+      console.log(`[Workflow] 阶段 2 完成，已耗时 ${Math.round((Date.now()-workflowStartTime)/1000)}秒`);
+      
+      // 检查超时
+      if (Date.now() - workflowStartTime > this.options.timeoutMs) {
+        throw new Error('工作流超时');
+      }
       
       // 阶段 3: 多空辩论
+      console.log(`[Workflow] 开始阶段 3: 多空辩论`);
       state = await this.runDebatePhase(state, userId);
+      console.log(`[Workflow] 阶段 3 完成，已耗时 ${Math.round((Date.now()-workflowStartTime)/1000)}秒`);
+      
+      // 检查超时
+      if (Date.now() - workflowStartTime > this.options.timeoutMs) {
+        throw new Error('工作流超时');
+      }
       
       // 阶段 4: 研究经理决策
+      console.log(`[Workflow] 开始阶段 4: 研究经理决策`);
       state = await this.runDecisionPhase(state, userId);
+      console.log(`[Workflow] 阶段 4 完成，已耗时 ${Math.round((Date.now()-workflowStartTime)/1000)}秒`);
       
       // 阶段 5: 交易员制定计划
+      console.log(`[Workflow] 开始阶段 5: 交易员制定计划`);
       state = await this.runExecutionPhase(state, userId);
+      console.log(`[Workflow] 阶段 5 完成，已耗时 ${Math.round((Date.now()-workflowStartTime)/1000)}秒`);
       
       // 阶段 6: 风控审核
+      console.log(`[Workflow] 开始阶段 6: 风控审核`);
       state = await this.runRiskPhase(state, userId);
+      console.log(`[Workflow] 阶段 6 完成，已耗时 ${Math.round((Date.now()-workflowStartTime)/1000)}秒`);
       
       // 生成最终推荐
       const recommendation = this.generateFinalRecommendation(state);
@@ -129,12 +163,17 @@ export class TradingWorkflow {
       
       this.setPhase(WorkflowPhase.COMPLETE, state);
       
+      const totalTime = Math.round((Date.now()-workflowStartTime)/1000);
+      console.log(`[Workflow] ========================================`);
       console.log(`[Workflow] 分析完成 ${stockCode}`);
+      console.log(`[Workflow] 总耗时: ${totalTime}秒`);
+      console.log(`[Workflow] ========================================`);
       
       return { state, recommendation };
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
-      console.error(`[Workflow] 分析失败:`, err.message);
+      const totalTime = Math.round((Date.now()-workflowStartTime)/1000);
+      console.error(`[Workflow] 分析失败 (耗时 ${totalTime}秒):`, err.message);
       this.options.callbacks.onError?.(err, this.currentPhase);
       throw error;
     }
@@ -206,74 +245,116 @@ export class TradingWorkflow {
   
   /**
    * 阶段 2: 研究员初步观点
+   * 注意：研究员需要综合分析师的所有输出，可能耗时较长
    */
   private async runResearchPhase(state: TradingState, userId: number): Promise<TradingState> {
     this.setPhase(WorkflowPhase.RESEARCH, state);
+    const phaseStartTime = Date.now();
     
     // 多头研究员
     await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(bullResearcher.name, state);
+    const bullStartTime = Date.now();
     try {
-      const bullResult = await bullResearcher.execute(state, userId);
+      const bullResult = await Promise.race([
+        bullResearcher.execute(state, userId),
+        new Promise<never>((_, reject) => 
+          setTimeout(() => reject(new Error('多头研究员分析超时')), 60000)
+        )
+      ]);
       state.bullArguments = bullResult.output;
       state = bullResult.state;
+      console.log(`[Workflow] 多头研究员完成，耗时 ${Math.round((Date.now()-bullStartTime)/1000)}秒`);
       this.options.callbacks.onAgentComplete?.(bullResearcher.name, bullResult.output, state);
     } catch (error) {
       console.error(`[Workflow] ${bullResearcher.name} 执行失败:`, error);
-      state.bullArguments = `分析失败: ${error}`;
+      state.bullArguments = '多头分析超时，建议谨慎看多';
     }
     
     // 空头研究员
     await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(bearResearcher.name, state);
+    const bearStartTime = Date.now();
     try {
-      const bearResult = await bearResearcher.execute(state, userId);
+      const bearResult = await Promise.race([
+        bearResearcher.execute(state, userId),
+        new Promise<never>((_, reject) => 
+          setTimeout(() => reject(new Error('空头研究员分析超时')), 60000)
+        )
+      ]);
       state.bearArguments = bearResult.output;
       state = bearResult.state;
+      console.log(`[Workflow] 空头研究员完成，耗时 ${Math.round((Date.now()-bearStartTime)/1000)}秒`);
       this.options.callbacks.onAgentComplete?.(bearResearcher.name, bearResult.output, state);
     } catch (error) {
       console.error(`[Workflow] ${bearResearcher.name} 执行失败:`, error);
-      state.bearArguments = `分析失败: ${error}`;
+      state.bearArguments = '空头分析超时，建议谨慎看空';
     }
     
+    console.log(`[Workflow] 研究阶段完成，总耗时 ${Math.round((Date.now()-phaseStartTime)/1000)}秒`);
     this.options.callbacks.onPhaseComplete?.(WorkflowPhase.RESEARCH, state);
     return state;
   }
   
   /**
    * 阶段 3: 多空辩论
+   * 注意：辩论阶段每轮需要 2 次 LLM 调用，可能耗时较长
    */
   private async runDebatePhase(state: TradingState, userId: number): Promise<TradingState> {
     this.setPhase(WorkflowPhase.DEBATE, state);
     
+    const debateStartTime = Date.now();
+    const DEBATE_TIMEOUT_MS = 180000; // 辩论阶段最多 3 分钟
+    
     for (let round = 1; round <= state.maxDebateRounds; round++) {
+      // 检查辩论阶段是否超时
+      const elapsed = Date.now() - debateStartTime;
+      if (elapsed > DEBATE_TIMEOUT_MS) {
+        console.warn(`[Workflow] 辩论阶段超时 (${Math.round(elapsed/1000)}秒)，跳过剩余轮次`);
+        break;
+      }
+      
       state.currentDebateRound = round;
-      console.log(`[Workflow] 辩论第 ${round}/${state.maxDebateRounds} 轮`);
+      console.log(`[Workflow] 辩论第 ${round}/${state.maxDebateRounds} 轮，已耗时 ${Math.round(elapsed/1000)}秒`);
       
       // 多头反驳
       await this.waitBetweenAgents();
       this.options.callbacks.onAgentStart?.(`${bullResearcher.name} (第${round}轮辩论)`, state);
       let bullArgument = '';
+      const bullStartTime = Date.now();
       try {
-        const bullResult = await bullResearcher.execute(state, userId);
+        const bullResult = await Promise.race([
+          bullResearcher.execute(state, userId),
+          new Promise<never>((_, reject) => 
+            setTimeout(() => reject(new Error('多头研究员辩论超时')), 60000)
+          )
+        ]);
         bullArgument = bullResult.output;
         state = bullResult.state;
+        console.log(`[Workflow] 多头研究员第${round}轮辩论完成，耗时 ${Math.round((Date.now()-bullStartTime)/1000)}秒`);
       } catch (error) {
         console.error(`[Workflow] 多头研究员第${round}轮辩论失败:`, error);
-        bullArgument = `辩论失败: ${error}`;
+        bullArgument = state.bullArguments || '辩论超时，使用上一轮观点';
       }
       
       // 空头反驳
       await this.waitBetweenAgents();
       this.options.callbacks.onAgentStart?.(`${bearResearcher.name} (第${round}轮辩论)`, state);
       let bearArgument = '';
+      const bearStartTime = Date.now();
       try {
-        const bearResult = await bearResearcher.execute(state, userId);
+        const bearResult = await Promise.race([
+          bearResearcher.execute(state, userId),
+          new Promise<never>((_, reject) => 
+            setTimeout(() => reject(new Error('空头研究员辩论超时')), 60000)
+          )
+        ]);
         bearArgument = bearResult.output;
         state = bearResult.state;
+        console.log(`[Workflow] 空头研究员第${round}轮辩论完成，耗时 ${Math.round((Date.now()-bearStartTime)/1000)}秒`);
       } catch (error) {
         console.error(`[Workflow] 空头研究员第${round}轮辩论失败:`, error);
-        bearArgument = `辩论失败: ${error}`;
+        bearArgument = state.bearArguments || '辩论超时，使用上一轮观点';
       }
       
       // 记录辩论轮次
@@ -289,8 +370,10 @@ export class TradingWorkflow {
       state.bearArguments = bearArgument;
       
       this.options.callbacks.onDebateRound?.(round, bullArgument, bearArgument);
+      this.options.callbacks.onAgentComplete?.(`辩论第${round}轮`, `多头: ${bullArgument.substring(0,100)}... 空头: ${bearArgument.substring(0,100)}...`, state);
     }
     
+    console.log(`[Workflow] 辩论阶段完成，共 ${state.debateRounds.length} 轮，总耗时 ${Math.round((Date.now()-debateStartTime)/1000)}秒`);
     this.options.callbacks.onPhaseComplete?.(WorkflowPhase.DEBATE, state);
     return state;
   }
