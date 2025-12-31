@@ -9,7 +9,7 @@ import {
   AlertCircle, Loader2, TrendingUp, TrendingDown, CheckCircle, Users, 
   MessageSquare, Shield, BarChart3, StopCircle, Save, Download, FileText, 
   History, Trash2, Eye, Sparkles, Clock, Target, AlertTriangle, 
-  ChevronRight, Search, Filter, Star, Zap, Brain, Scale
+  ChevronRight, Search, Star, Zap, Brain, Scale, Menu
 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
@@ -55,7 +55,7 @@ export default function Analysis() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [historyToDelete, setHistoryToDelete] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [analysisStartTime, setAnalysisStartTime] = useState<Date | null>(null);
+  const [showMobileSearch, setShowMobileSearch] = useState(false);
   
   const { 
     isAnalyzing, 
@@ -116,7 +116,6 @@ export default function Analysis() {
       toast.error('请输入股票代码');
       return;
     }
-    setAnalysisStartTime(new Date());
     startAnalysis({
       stockCode: stockCode.trim(),
       market,
@@ -128,7 +127,6 @@ export default function Analysis() {
 
   const handleCancel = () => {
     cancelAnalysis();
-    setAnalysisStartTime(null);
     toast.info('分析已取消');
   };
 
@@ -349,35 +347,41 @@ export default function Analysis() {
           'bg-gradient-to-r from-amber-500 to-amber-400'
         }`} />
         
-        <CardHeader className="pb-4">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <CardTitle className="text-2xl font-bold">{data.stockName}</CardTitle>
-                <Badge variant="outline" className="font-mono">{data.stockCode}</Badge>
+        <CardHeader className="pb-4 px-4 sm:px-6">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <CardTitle className="text-xl sm:text-2xl font-bold truncate">{data.stockName}</CardTitle>
+                <Badge variant="outline" className="font-mono text-xs sm:text-sm shrink-0">{data.stockCode}</Badge>
               </div>
-              <CardDescription className="flex items-center gap-2 text-sm">
-                <Clock className="h-3.5 w-3.5" />
-                {isHistory ? formatDate(data.createdAt) : data.timestamp?.toLocaleString()}
-                <span className="text-muted-foreground/50">|</span>
-                <Brain className="h-3.5 w-3.5" />
-                {data.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'}
+              <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm">
+                <span className="flex items-center gap-1">
+                  <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  {isHistory ? formatDate(data.createdAt) : data.timestamp?.toLocaleString()}
+                </span>
+                <span className="text-muted-foreground/50 hidden sm:inline">|</span>
+                <span className="flex items-center gap-1">
+                  <Brain className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  {data.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'}
+                </span>
                 {(data.multiAgentDetails || data.useMultiAgent) && (
                   <>
-                    <span className="text-muted-foreground/50">|</span>
-                    <Users className="h-3.5 w-3.5" />
-                    {data.debateRounds || data.multiAgentDetails?.debateRounds?.length || 2} 轮辩论
+                    <span className="text-muted-foreground/50 hidden sm:inline">|</span>
+                    <span className="flex items-center gap-1">
+                      <Users className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                      {data.debateRounds || data.multiAgentDetails?.debateRounds?.length || 2} 轮辩论
+                    </span>
                   </>
                 )}
               </CardDescription>
             </div>
             
             {/* 价格信息 */}
-            <div className="text-right">
-              <div className="text-3xl font-bold tracking-tight">
+            <div className="text-left sm:text-right shrink-0">
+              <div className="text-2xl sm:text-3xl font-bold tracking-tight">
                 ¥{currentPrice?.toFixed(2)}
               </div>
-              <div className={`flex items-center justify-end gap-1 text-sm font-medium ${
+              <div className={`flex items-center sm:justify-end gap-1 text-sm font-medium ${
                 isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
               }`}>
                 {isPositive ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
@@ -387,62 +391,62 @@ export default function Analysis() {
           </div>
         </CardHeader>
         
-        <CardContent className="space-y-6">
-          {/* 核心指标卡片 */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-muted/50 to-muted p-4 transition-all hover:shadow-md">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                <Target className="h-4 w-4" />
+        <CardContent className="space-y-6 px-4 sm:px-6">
+          {/* 核心指标卡片 - 移动端 2x2，桌面端 4 列 */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+            <div className="relative overflow-hidden rounded-lg sm:rounded-xl bg-gradient-to-br from-muted/50 to-muted p-3 sm:p-4 transition-all hover:shadow-md">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-muted-foreground mb-1.5 sm:mb-2">
+                <Target className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 市场情绪
               </div>
-              <Badge variant="outline" className={`text-sm font-semibold ${getSentimentColor(data.sentiment || '')}`}>
+              <Badge variant="outline" className={`text-xs sm:text-sm font-semibold ${getSentimentColor(data.sentiment || '')}`}>
                 {formatSentiment(data.sentiment || '')}
               </Badge>
             </div>
             
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-muted/50 to-muted p-4 transition-all hover:shadow-md">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                <Sparkles className="h-4 w-4" />
+            <div className="relative overflow-hidden rounded-lg sm:rounded-xl bg-gradient-to-br from-muted/50 to-muted p-3 sm:p-4 transition-all hover:shadow-md">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-muted-foreground mb-1.5 sm:mb-2">
+                <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 投资建议
               </div>
-              <Badge variant="outline" className={`text-sm font-semibold ${getRecommendationColor(data.recommendation || '')}`}>
+              <Badge variant="outline" className={`text-xs sm:text-sm font-semibold ${getRecommendationColor(data.recommendation || '')}`}>
                 {formatRecommendation(data.recommendation || '')}
               </Badge>
             </div>
             
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-muted/50 to-muted p-4 transition-all hover:shadow-md">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                <AlertTriangle className="h-4 w-4" />
+            <div className="relative overflow-hidden rounded-lg sm:rounded-xl bg-gradient-to-br from-muted/50 to-muted p-3 sm:p-4 transition-all hover:shadow-md">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-muted-foreground mb-1.5 sm:mb-2">
+                <AlertTriangle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 风险等级
               </div>
-              <Badge variant="outline" className={`text-sm font-semibold ${getRiskColor(data.riskLevel || '')}`}>
+              <Badge variant="outline" className={`text-xs sm:text-sm font-semibold ${getRiskColor(data.riskLevel || '')}`}>
                 {formatRisk(data.riskLevel || '')}
               </Badge>
             </div>
             
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-muted/50 to-muted p-4 transition-all hover:shadow-md">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                <Scale className="h-4 w-4" />
+            <div className="relative overflow-hidden rounded-lg sm:rounded-xl bg-gradient-to-br from-muted/50 to-muted p-3 sm:p-4 transition-all hover:shadow-md">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-muted-foreground mb-1.5 sm:mb-2">
+                <Scale className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 置信度
               </div>
               <div className="flex items-center gap-2">
-                <div className="text-2xl font-bold">{data.confidence}%</div>
-                <div className="flex-1">
+                <div className="text-lg sm:text-2xl font-bold">{data.confidence}%</div>
+                <div className="flex-1 hidden sm:block">
                   <Progress value={data.confidence} className="h-2" />
                 </div>
               </div>
             </div>
           </div>
 
-          {/* 操作按钮 */}
-          <div className="flex flex-wrap gap-2">
+          {/* 操作按钮 - 移动端全宽 */}
+          <div className="flex flex-col sm:flex-row gap-2">
             {!isHistory && (
               <Button 
                 variant="default" 
                 size="sm" 
                 onClick={handleSaveResult} 
                 disabled={saveAnalysisMutation.isPending}
-                className="gap-2"
+                className="gap-2 w-full sm:w-auto min-h-[44px] sm:min-h-0"
               >
                 {saveAnalysisMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 保存到历史
@@ -452,7 +456,7 @@ export default function Analysis() {
               variant="outline" 
               size="sm" 
               onClick={isHistory ? () => handleExportHistoryMarkdown(data.id) : handleExportMarkdown}
-              className="gap-2"
+              className="gap-2 w-full sm:w-auto min-h-[44px] sm:min-h-0"
             >
               <Download className="h-4 w-4" />
               导出报告
@@ -470,12 +474,12 @@ export default function Analysis() {
                 {data.keyPoints.map((point: string, index: number) => (
                   <div 
                     key={index} 
-                    className="flex items-start gap-3 p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors"
+                    className="flex items-start gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors"
                   >
-                    <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-medium">
+                    <div className="flex-shrink-0 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-medium">
                       {index + 1}
                     </div>
-                    <p className="text-sm text-muted-foreground leading-relaxed">{point}</p>
+                    <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">{point}</p>
                   </div>
                 ))}
               </div>
@@ -484,29 +488,29 @@ export default function Analysis() {
 
           {/* 详细分析标签页 */}
           <Tabs defaultValue="details" className="w-full">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="details" className="gap-2">
-                <FileText className="h-4 w-4" />
-                详细分析
+            <TabsList className="w-full grid grid-cols-3 h-auto">
+              <TabsTrigger value="details" className="gap-1 sm:gap-2 text-xs sm:text-sm py-2 sm:py-1.5">
+                <FileText className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                <span className="hidden xs:inline">详细</span>分析
               </TabsTrigger>
               {(data.multiAgentDetails || data.useMultiAgent) && (
                 <>
-                  <TabsTrigger value="agents" className="gap-2">
-                    <Users className="h-4 w-4" />
+                  <TabsTrigger value="agents" className="gap-1 sm:gap-2 text-xs sm:text-sm py-2 sm:py-1.5">
+                    <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     智能体
                   </TabsTrigger>
-                  <TabsTrigger value="debate" className="gap-2">
-                    <Scale className="h-4 w-4" />
-                    多空辩论
+                  <TabsTrigger value="debate" className="gap-1 sm:gap-2 text-xs sm:text-sm py-2 sm:py-1.5">
+                    <Scale className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                    <span className="hidden xs:inline">多空</span>辩论
                   </TabsTrigger>
                 </>
               )}
             </TabsList>
             
             <TabsContent value="details" className="mt-4">
-              <ScrollArea className="h-[400px] pr-4">
+              <ScrollArea className="h-[300px] sm:h-[400px] pr-4">
                 <div className="prose prose-sm dark:prose-invert max-w-none">
-                  <div className="whitespace-pre-wrap text-sm leading-relaxed">{data.analysis || data.fullAnalysis}</div>
+                  <div className="whitespace-pre-wrap text-xs sm:text-sm leading-relaxed">{data.analysis || data.fullAnalysis}</div>
                 </div>
               </ScrollArea>
             </TabsContent>
@@ -514,116 +518,116 @@ export default function Analysis() {
             {(data.multiAgentDetails || data.useMultiAgent) && (
               <>
                 <TabsContent value="agents" className="mt-4">
-                  <ScrollArea className="h-[400px] pr-4">
+                  <ScrollArea className="h-[300px] sm:h-[400px] pr-4">
                     <Accordion type="multiple" className="w-full space-y-2">
                       {(data.multiAgentDetails?.marketAnalysis || data.marketAnalysis) && (
-                        <AccordionItem value="market" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="market" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-blue-500/10">
-                                <TrendingUp className="h-4 w-4 text-blue-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-blue-500/10">
+                                <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-blue-500" />
                               </div>
                               市场分析师
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{data.multiAgentDetails?.marketAnalysis || data.marketAnalysis}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{data.multiAgentDetails?.marketAnalysis || data.marketAnalysis}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
                       
                       {(data.multiAgentDetails?.fundamentalsAnalysis || data.fundamentalAnalysis) && (
-                        <AccordionItem value="fundamentals" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="fundamentals" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-purple-500/10">
-                                <BarChart3 className="h-4 w-4 text-purple-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-purple-500/10">
+                                <BarChart3 className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-purple-500" />
                               </div>
                               基本面分析师
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{data.multiAgentDetails?.fundamentalsAnalysis || data.fundamentalAnalysis}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{data.multiAgentDetails?.fundamentalsAnalysis || data.fundamentalAnalysis}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
                       
                       {(data.multiAgentDetails?.newsAnalysis || data.newsAnalysis) && (
-                        <AccordionItem value="news" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="news" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-amber-500/10">
-                                <MessageSquare className="h-4 w-4 text-amber-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-amber-500/10">
+                                <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-500" />
                               </div>
                               新闻分析师
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{data.multiAgentDetails?.newsAnalysis || data.newsAnalysis}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{data.multiAgentDetails?.newsAnalysis || data.newsAnalysis}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
 
                       {(data.multiAgentDetails?.socialAnalysis || data.socialAnalysis) && (
-                        <AccordionItem value="social" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="social" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-pink-500/10">
-                                <Users className="h-4 w-4 text-pink-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-pink-500/10">
+                                <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-pink-500" />
                               </div>
                               社交媒体分析师
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{data.multiAgentDetails?.socialAnalysis || data.socialAnalysis}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{data.multiAgentDetails?.socialAnalysis || data.socialAnalysis}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
                       
                       {(data.multiAgentDetails?.riskAssessment || data.riskAssessment) && (
-                        <AccordionItem value="risk" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="risk" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-red-500/10">
-                                <Shield className="h-4 w-4 text-red-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-red-500/10">
+                                <Shield className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-red-500" />
                               </div>
                               风控经理
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{formatDetailValue(data.multiAgentDetails?.riskAssessment || data.riskAssessment)}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{formatDetailValue(data.multiAgentDetails?.riskAssessment || data.riskAssessment)}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
 
                       {(data.multiAgentDetails?.managerDecision || data.researchDecision) && (
-                        <AccordionItem value="manager" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="manager" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-indigo-500/10">
-                                <Brain className="h-4 w-4 text-indigo-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-indigo-500/10">
+                                <Brain className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-indigo-500" />
                               </div>
                               研究经理决策
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{data.multiAgentDetails?.managerDecision || data.researchDecision}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{data.multiAgentDetails?.managerDecision || data.researchDecision}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
 
                       {(data.multiAgentDetails?.tradingPlan || data.tradingPlan) && (
-                        <AccordionItem value="trading" className="border rounded-lg px-4">
-                          <AccordionTrigger className="text-sm hover:no-underline">
+                        <AccordionItem value="trading" className="border rounded-lg px-3 sm:px-4">
+                          <AccordionTrigger className="text-xs sm:text-sm hover:no-underline py-3">
                             <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-md bg-emerald-500/10">
-                                <Target className="h-4 w-4 text-emerald-500" />
+                              <div className="p-1 sm:p-1.5 rounded-md bg-emerald-500/10">
+                                <Target className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500" />
                               </div>
                               交易计划
                             </div>
                           </AccordionTrigger>
                           <AccordionContent>
-                            <div className="text-sm text-muted-foreground whitespace-pre-wrap pl-8">{formatDetailValue(data.multiAgentDetails?.tradingPlan || data.tradingPlan)}</div>
+                            <div className="text-xs sm:text-sm text-muted-foreground whitespace-pre-wrap pl-6 sm:pl-8">{formatDetailValue(data.multiAgentDetails?.tradingPlan || data.tradingPlan)}</div>
                           </AccordionContent>
                         </AccordionItem>
                       )}
@@ -632,17 +636,17 @@ export default function Analysis() {
                 </TabsContent>
 
                 <TabsContent value="debate" className="mt-4">
-                  <ScrollArea className="h-[400px] pr-4">
+                  <ScrollArea className="h-[300px] sm:h-[400px] pr-4">
                     <div className="space-y-4">
-                      {/* 多空对比 */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* 多空对比 - 移动端单列 */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
                         {(data.multiAgentDetails?.bullArguments || data.bullAnalysis) && (
-                          <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-200/50 dark:border-emerald-800/50">
-                            <h4 className="font-semibold text-emerald-700 dark:text-emerald-400 mb-3 flex items-center gap-2">
+                          <div className="p-3 sm:p-4 rounded-lg sm:rounded-xl bg-emerald-500/5 border border-emerald-200/50 dark:border-emerald-800/50">
+                            <h4 className="font-semibold text-emerald-700 dark:text-emerald-400 mb-2 sm:mb-3 flex items-center gap-2 text-sm">
                               <TrendingUp className="h-4 w-4" />
                               多头研究员
                             </h4>
-                            <div className="text-sm text-emerald-600/80 dark:text-emerald-400/80 whitespace-pre-wrap leading-relaxed">
+                            <div className="text-xs sm:text-sm text-emerald-600/80 dark:text-emerald-400/80 whitespace-pre-wrap leading-relaxed">
                               {typeof (data.multiAgentDetails?.bullArguments || data.bullAnalysis) === 'string' 
                                 ? (data.multiAgentDetails?.bullArguments || data.bullAnalysis)
                                 : formatDetailValue(data.multiAgentDetails?.bullArguments || data.bullAnalysis)}
@@ -651,12 +655,12 @@ export default function Analysis() {
                         )}
 
                         {(data.multiAgentDetails?.bearArguments || data.bearAnalysis) && (
-                          <div className="p-4 rounded-xl bg-rose-500/5 border border-rose-200/50 dark:border-rose-800/50">
-                            <h4 className="font-semibold text-rose-700 dark:text-rose-400 mb-3 flex items-center gap-2">
+                          <div className="p-3 sm:p-4 rounded-lg sm:rounded-xl bg-rose-500/5 border border-rose-200/50 dark:border-rose-800/50">
+                            <h4 className="font-semibold text-rose-700 dark:text-rose-400 mb-2 sm:mb-3 flex items-center gap-2 text-sm">
                               <TrendingDown className="h-4 w-4" />
                               空头研究员
                             </h4>
-                            <div className="text-sm text-rose-600/80 dark:text-rose-400/80 whitespace-pre-wrap leading-relaxed">
+                            <div className="text-xs sm:text-sm text-rose-600/80 dark:text-rose-400/80 whitespace-pre-wrap leading-relaxed">
                               {typeof (data.multiAgentDetails?.bearArguments || data.bearAnalysis) === 'string'
                                 ? (data.multiAgentDetails?.bearArguments || data.bearAnalysis)
                                 : formatDetailValue(data.multiAgentDetails?.bearArguments || data.bearAnalysis)}
@@ -673,22 +677,22 @@ export default function Analysis() {
                             辩论记录
                           </h4>
                           {(data.multiAgentDetails?.debateRounds || data.debateHistory).map((round: any, index: number) => (
-                            <div key={index} className="border rounded-xl p-4 space-y-3">
+                            <div key={index} className="border rounded-lg sm:rounded-xl p-3 sm:p-4 space-y-3">
                               <div className="flex items-center gap-2">
                                 <Badge variant="secondary" className="text-xs">第 {round.round} 轮</Badge>
                               </div>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                <div className="p-3 bg-emerald-500/5 rounded-lg">
-                                  <div className="font-medium text-emerald-700 dark:text-emerald-400 mb-2 text-sm flex items-center gap-1">
-                                    <TrendingUp className="h-3.5 w-3.5" />多头
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 sm:gap-3">
+                                <div className="p-2 sm:p-3 bg-emerald-500/5 rounded-lg">
+                                  <div className="font-medium text-emerald-700 dark:text-emerald-400 mb-1 sm:mb-2 text-xs sm:text-sm flex items-center gap-1">
+                                    <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" />多头
                                   </div>
-                                  <div className="text-sm text-emerald-600/80 dark:text-emerald-400/80 whitespace-pre-wrap">{round.bullArgument}</div>
+                                  <div className="text-xs sm:text-sm text-emerald-600/80 dark:text-emerald-400/80 whitespace-pre-wrap">{round.bullArgument}</div>
                                 </div>
-                                <div className="p-3 bg-rose-500/5 rounded-lg">
-                                  <div className="font-medium text-rose-700 dark:text-rose-400 mb-2 text-sm flex items-center gap-1">
-                                    <TrendingDown className="h-3.5 w-3.5" />空头
+                                <div className="p-2 sm:p-3 bg-rose-500/5 rounded-lg">
+                                  <div className="font-medium text-rose-700 dark:text-rose-400 mb-1 sm:mb-2 text-xs sm:text-sm flex items-center gap-1">
+                                    <TrendingDown className="h-3 w-3 sm:h-3.5 sm:w-3.5" />空头
                                   </div>
-                                  <div className="text-sm text-rose-600/80 dark:text-rose-400/80 whitespace-pre-wrap">{round.bearArgument}</div>
+                                  <div className="text-xs sm:text-sm text-rose-600/80 dark:text-rose-400/80 whitespace-pre-wrap">{round.bearArgument}</div>
                                 </div>
                               </div>
                             </div>
@@ -707,14 +711,14 @@ export default function Analysis() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'analyze' | 'history')}>
-        <TabsList className="grid w-full grid-cols-2 max-w-md">
-          <TabsTrigger value="analyze" className="flex items-center gap-2">
+        <TabsList className="grid w-full grid-cols-2 max-w-md h-11 sm:h-10">
+          <TabsTrigger value="analyze" className="flex items-center gap-2 text-sm">
             <BarChart3 className="h-4 w-4" />
             分析
           </TabsTrigger>
-          <TabsTrigger value="history" className="flex items-center gap-2">
+          <TabsTrigger value="history" className="flex items-center gap-2 text-sm">
             <History className="h-4 w-4" />
             历史记录
             {historyQuery.data?.total ? (
@@ -723,18 +727,18 @@ export default function Analysis() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="analyze" className="space-y-6 mt-6">
+        <TabsContent value="analyze" className="space-y-4 sm:space-y-6 mt-4 sm:mt-6">
           {/* 分析配置卡片 */}
           <Card className="overflow-hidden">
             <div className="h-1 bg-gradient-to-r from-primary via-primary/80 to-primary/60" />
-            <CardHeader className="pb-4">
-              <div className="flex items-center justify-between">
+            <CardHeader className="pb-4 px-4 sm:px-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <CardTitle className="flex items-center gap-2 text-xl">
+                  <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
                     <Sparkles className="h-5 w-5 text-primary" />
                     股票分析
                   </CardTitle>
-                  <CardDescription className="mt-1">
+                  <CardDescription className="mt-1 text-xs sm:text-sm">
                     {useMultiAgent 
                       ? '多智能体协作分析，包含市场、基本面、新闻、社交媒体分析及多空辩论'
                       : '单一 LLM 快速分析，适合快速了解股票概况'
@@ -744,8 +748,8 @@ export default function Analysis() {
                 {/* 预估时间 */}
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-muted text-sm">
-                      <Clock className="h-4 w-4 text-muted-foreground" />
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-muted text-xs sm:text-sm self-start sm:self-auto">
+                      <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-muted-foreground" />
                       <span className="text-muted-foreground">
                         约 {estimatedTime.min}-{estimatedTime.max} 分钟
                       </span>
@@ -758,14 +762,14 @@ export default function Analysis() {
               </div>
             </CardHeader>
             
-            <CardContent className="space-y-6">
+            <CardContent className="space-y-4 sm:space-y-6 px-4 sm:px-6">
               {/* 热门股票快捷选择 */}
               <div className="space-y-2">
                 <label className="text-sm font-medium flex items-center gap-2">
                   <Star className="h-4 w-4 text-amber-500" />
                   热门股票
                 </label>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5 sm:gap-2">
                   {POPULAR_STOCKS.map((stock) => (
                     <Button
                       key={stock.code}
@@ -773,7 +777,7 @@ export default function Analysis() {
                       size="sm"
                       onClick={() => handleQuickSelect(stock)}
                       disabled={isAnalyzing}
-                      className="text-xs"
+                      className="text-xs h-8 sm:h-9 px-2.5 sm:px-3 min-w-[60px]"
                     >
                       {stock.name}
                     </Button>
@@ -781,8 +785,8 @@ export default function Analysis() {
                 </div>
               </div>
 
-              {/* 输入区域 */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {/* 输入区域 - 移动端单列 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">股票代码</label>
                   <Input
@@ -790,13 +794,13 @@ export default function Analysis() {
                     value={stockCode}
                     onChange={(e) => setStockCode(e.target.value.toUpperCase())}
                     disabled={isAnalyzing}
-                    className="font-mono"
+                    className="font-mono h-11 sm:h-10"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-medium">市场</label>
                   <Select value={market} onValueChange={(v) => setMarket(v as 'cn' | 'hk' | 'us')} disabled={isAnalyzing}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-11 sm:h-10"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="cn">🇨🇳 A股</SelectItem>
                       <SelectItem value="hk">🇭🇰 港股</SelectItem>
@@ -807,7 +811,7 @@ export default function Analysis() {
                 <div className="space-y-2">
                   <label className="text-sm font-medium">LLM 提供商</label>
                   <Select value={llmProvider} onValueChange={(v) => setLlmProvider(v as 'deepseek' | 'dashscope')} disabled={isAnalyzing}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-11 sm:h-10"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="deepseek">DeepSeek</SelectItem>
                       <SelectItem value="dashscope">通义千问</SelectItem>
@@ -816,9 +820,9 @@ export default function Analysis() {
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-medium">分析模式</label>
-                  <div className="flex items-center space-x-2 h-10">
+                  <div className="flex items-center space-x-2 h-11 sm:h-10 px-3 rounded-md border bg-background">
                     <Switch id="multi-agent" checked={useMultiAgent} onCheckedChange={setUseMultiAgent} disabled={isAnalyzing} />
-                    <Label htmlFor="multi-agent" className="flex items-center gap-1 cursor-pointer">
+                    <Label htmlFor="multi-agent" className="flex items-center gap-1 cursor-pointer text-sm">
                       <Users className="h-4 w-4" />
                       多智能体
                     </Label>
@@ -828,7 +832,7 @@ export default function Analysis() {
               
               {/* 辩论轮数配置 */}
               {useMultiAgent && (
-                <div className="space-y-3 p-4 rounded-xl bg-gradient-to-br from-muted/50 to-muted border">
+                <div className="space-y-3 p-3 sm:p-4 rounded-lg sm:rounded-xl bg-gradient-to-br from-muted/50 to-muted border">
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-medium flex items-center gap-2">
                       <Scale className="h-4 w-4" />
@@ -846,19 +850,19 @@ export default function Analysis() {
                     className="w-full"
                   />
                   <div className="flex justify-between text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><Zap className="h-3 w-3" />1 轮 (快速)</span>
-                    <span>2 轮 (标准)</span>
-                    <span className="flex items-center gap-1"><Brain className="h-3 w-3" />3 轮 (深度)</span>
+                    <span className="flex items-center gap-1"><Zap className="h-3 w-3" />1 轮</span>
+                    <span>2 轮</span>
+                    <span className="flex items-center gap-1"><Brain className="h-3 w-3" />3 轮</span>
                   </div>
                 </div>
               )}
               
-              {/* 开始分析按钮 */}
-              <div className="flex gap-2">
+              {/* 开始分析按钮 - 移动端优化 */}
+              <div className="flex flex-col sm:flex-row gap-2">
                 <Button 
                   onClick={handleAnalyze} 
                   disabled={isAnalyzing} 
-                  className="flex-1 h-12 text-base gap-2"
+                  className="flex-1 h-12 sm:h-12 text-base gap-2"
                   size="lg"
                 >
                   {isAnalyzing ? (
@@ -868,7 +872,7 @@ export default function Analysis() {
                   )}
                 </Button>
                 {isAnalyzing && (
-                  <Button variant="outline" onClick={handleCancel} size="lg" className="h-12">
+                  <Button variant="outline" onClick={handleCancel} size="lg" className="h-12 sm:h-12 w-full sm:w-auto">
                     <StopCircle className="mr-2 h-5 w-5" />取消
                   </Button>
                 )}
@@ -880,8 +884,8 @@ export default function Analysis() {
           {isAnalyzing && (
             <Card className="overflow-hidden">
               <div className="h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 animate-pulse" />
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg flex items-center gap-2">
+              <CardHeader className="pb-2 px-4 sm:px-6">
+                <CardTitle className="text-base sm:text-lg flex items-center gap-2">
                   <div className="relative">
                     <Loader2 className="h-5 w-5 animate-spin text-primary" />
                     <div className="absolute inset-0 h-5 w-5 animate-ping opacity-20 bg-primary rounded-full" />
@@ -889,21 +893,21 @@ export default function Analysis() {
                   分析进度
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-4 px-4 sm:px-6">
                 <div className="space-y-2">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">{progress.message}</span>
-                    <span className="font-medium">{progress.progress}%</span>
+                  <div className="flex justify-between text-xs sm:text-sm">
+                    <span className="text-muted-foreground truncate mr-2">{progress.message}</span>
+                    <span className="font-medium shrink-0">{progress.progress}%</span>
                   </div>
                   <Progress value={progress.progress} className="h-2" />
                 </div>
                 
                 {progress.completedAgents.length > 0 && (
                   <div className="space-y-2">
-                    <div className="text-sm font-medium">已完成的智能体</div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="text-xs sm:text-sm font-medium">已完成的智能体</div>
+                    <div className="flex flex-wrap gap-1.5 sm:gap-2">
                       {progress.completedAgents.map((agent, index) => (
-                        <Badge key={index} variant="secondary" className="flex items-center gap-1 animate-in fade-in slide-in-from-left-2">
+                        <Badge key={index} variant="secondary" className="flex items-center gap-1 text-xs animate-in fade-in slide-in-from-left-2">
                           <CheckCircle className="h-3 w-3 text-emerald-500" />{agent}
                         </Badge>
                       ))}
@@ -912,15 +916,15 @@ export default function Analysis() {
                 )}
 
                 {progress.currentAgent && (
-                  <div className="flex items-center gap-2 text-sm p-3 rounded-lg bg-muted/50">
-                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <div className="flex items-center gap-2 text-xs sm:text-sm p-2.5 sm:p-3 rounded-lg bg-muted/50">
+                    <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" />
                     <span className="text-muted-foreground">当前:</span>
-                    <span className="font-medium">{progress.currentAgent}</span>
+                    <span className="font-medium truncate">{progress.currentAgent}</span>
                   </div>
                 )}
 
                 {progress.debateRounds > 0 && (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground">
                     <Scale className="h-4 w-4" />
                     辩论轮次: {progress.debateRounds}
                   </div>
@@ -933,7 +937,7 @@ export default function Analysis() {
           {error && !isAnalyzing && (
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription className="text-sm">{error}</AlertDescription>
             </Alert>
           )}
 
@@ -942,45 +946,45 @@ export default function Analysis() {
         </TabsContent>
 
         {/* 历史记录标签页 */}
-        <TabsContent value="history" className="space-y-6 mt-6">
+        <TabsContent value="history" className="space-y-4 sm:space-y-6 mt-4 sm:mt-6">
           <Card>
-            <CardHeader className="pb-4">
-              <div className="flex items-center justify-between">
+            <CardHeader className="pb-4 px-4 sm:px-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <CardTitle className="flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
                     <History className="h-5 w-5" />
                     分析历史记录
                   </CardTitle>
-                  <CardDescription>
+                  <CardDescription className="text-xs sm:text-sm">
                     查看和管理您的历史分析记录
                   </CardDescription>
                 </div>
-                {/* 搜索框 */}
-                <div className="relative w-64">
+                {/* 搜索框 - 移动端可折叠 */}
+                <div className="relative w-full sm:w-64">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     placeholder="搜索股票代码或名称..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9"
+                    className="pl-9 h-11 sm:h-10"
                   />
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="px-4 sm:px-6">
               {historyQuery.isLoading ? (
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                 </div>
               ) : filteredHistory.length === 0 ? (
                 <div className="text-center py-12">
-                  <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
-                    <FileText className="h-8 w-8 text-muted-foreground" />
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
+                    <FileText className="h-7 w-7 sm:h-8 sm:w-8 text-muted-foreground" />
                   </div>
-                  <h3 className="font-medium text-lg mb-2">
+                  <h3 className="font-medium text-base sm:text-lg mb-2">
                     {searchQuery ? '未找到匹配的记录' : '暂无分析历史记录'}
                   </h3>
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-xs sm:text-sm text-muted-foreground">
                     {searchQuery ? '尝试使用其他关键词搜索' : '完成分析后点击"保存到历史"即可保存'}
                   </p>
                 </div>
@@ -989,7 +993,7 @@ export default function Analysis() {
                   {filteredHistory.map((item: any) => (
                     <div 
                       key={item.id} 
-                      className={`group flex items-center justify-between p-4 rounded-xl border cursor-pointer transition-all duration-200 ${
+                      className={`group flex flex-col sm:flex-row sm:items-center justify-between p-3 sm:p-4 rounded-lg sm:rounded-xl border cursor-pointer transition-all duration-200 gap-3 ${
                         selectedHistoryId === item.id 
                           ? 'bg-primary/5 border-primary shadow-sm' 
                           : 'hover:bg-muted/50 hover:border-muted-foreground/20'
@@ -997,84 +1001,74 @@ export default function Analysis() {
                       onClick={() => setSelectedHistoryId(item.id)}
                     >
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-semibold truncate">{item.stockName || item.stockCode}</span>
+                        <div className="flex items-center gap-2 mb-1 flex-wrap">
+                          <span className="font-semibold truncate text-sm sm:text-base">{item.stockName || item.stockCode}</span>
                           <Badge variant="outline" className="text-xs font-mono shrink-0">{item.stockCode}</Badge>
                           {item.useMultiAgent && (
-                            <Badge variant="secondary" className="text-xs shrink-0">
+                            <Badge variant="secondary" className="text-xs shrink-0 hidden sm:flex">
                               <Users className="h-3 w-3 mr-1" />多智能体
                             </Badge>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Clock className="h-3.5 w-3.5" />
-                          {formatDate(item.createdAt)}
-                          <span className="text-muted-foreground/50">|</span>
-                          <Brain className="h-3.5 w-3.5" />
-                          {item.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-muted-foreground">
+                          <span className="flex items-center gap-1">
+                            <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                            {formatDate(item.createdAt)}
+                          </span>
+                          <span className="text-muted-foreground/50 hidden sm:inline">|</span>
+                          <span className="flex items-center gap-1">
+                            <Brain className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                            {item.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'}
+                          </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <Badge variant="outline" className={`${getRecommendationColor(item.recommendation || '')}`}>
+                      <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4">
+                        <div className="text-left sm:text-right">
+                          <Badge variant="outline" className={`text-xs ${getRecommendationColor(item.recommendation || '')}`}>
                             {formatRecommendation(item.recommendation || '')}
                           </Badge>
                           <div className="text-xs text-muted-foreground mt-1">
                             置信度: {item.confidence}%
                           </div>
                         </div>
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button 
-                                variant="ghost" 
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedHistoryId(item.id);
-                                }}
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>查看详情</TooltipContent>
-                          </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button 
-                                variant="ghost" 
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleExportHistoryMarkdown(item.id);
-                                }}
-                              >
-                                <Download className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>导出报告</TooltipContent>
-                          </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button 
-                                variant="ghost" 
-                                size="icon"
-                                className="h-8 w-8 text-destructive hover:text-destructive"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setHistoryToDelete(item.id);
-                                  setDeleteDialogOpen(true);
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>删除记录</TooltipContent>
-                          </Tooltip>
+                        {/* 操作按钮 - 移动端始终显示 */}
+                        <div className="flex gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <Button 
+                            variant="ghost" 
+                            size="icon"
+                            className="h-9 w-9 sm:h-8 sm:w-8"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedHistoryId(item.id);
+                            }}
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="icon"
+                            className="h-9 w-9 sm:h-8 sm:w-8"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleExportHistoryMarkdown(item.id);
+                            }}
+                          >
+                            <Download className="h-4 w-4" />
+                          </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="icon"
+                            className="h-9 w-9 sm:h-8 sm:w-8 text-destructive hover:text-destructive"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setHistoryToDelete(item.id);
+                              setDeleteDialogOpen(true);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </div>
-                        <ChevronRight className={`h-5 w-5 text-muted-foreground transition-transform ${
+                        <ChevronRight className={`h-5 w-5 text-muted-foreground transition-transform hidden sm:block ${
                           selectedHistoryId === item.id ? 'rotate-90' : ''
                         }`} />
                       </div>
@@ -1096,7 +1090,7 @@ export default function Analysis() {
 
       {/* 删除确认对话框 */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-[90vw] sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-destructive" />
@@ -1106,11 +1100,11 @@ export default function Analysis() {
               确定要删除这条分析记录吗？此操作无法撤销。
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
             <DialogClose asChild>
-              <Button variant="outline">取消</Button>
+              <Button variant="outline" className="w-full sm:w-auto">取消</Button>
             </DialogClose>
-            <Button variant="destructive" onClick={handleDeleteHistory} disabled={deleteHistoryMutation.isPending}>
+            <Button variant="destructive" onClick={handleDeleteHistory} disabled={deleteHistoryMutation.isPending} className="w-full sm:w-auto">
               {deleteHistoryMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
               删除
             </Button>

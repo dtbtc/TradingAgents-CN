@@ -166,47 +166,47 @@ export default function APIConfig({ onBack }: APIConfigProps = {}) {
   const isXuntouConfigured = formData.xuntouKey.length > 0;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary py-12">
-      <div className="container mx-auto px-4 max-w-4xl">
-        <div className="mb-8">
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary py-6 sm:py-12">
+      <div className="container mx-auto px-3 sm:px-4 max-w-4xl">
+        <div className="mb-6 sm:mb-8">
           {onBack && (
             <div className="mb-4">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={onBack}
-                className="gap-2"
+                className="gap-2 h-10 sm:h-9"
               >
                 <ArrowLeft className="w-4 h-4" />
                 返回分析
               </Button>
             </div>
           )}
-          <h1 className="text-4xl font-bold text-foreground mb-2">API 配置</h1>
-          <p className="text-muted-foreground">
+          <h1 className="text-2xl sm:text-4xl font-bold text-foreground mb-2">API 配置</h1>
+          <p className="text-sm sm:text-base text-muted-foreground">
             配置您的 LLM 提供商和数据源，以启用完整的分析功能
           </p>
         </div>
 
         <Tabs defaultValue="llm" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className="grid w-full grid-cols-2 h-11 sm:h-10">
             <TabsTrigger value="llm">LLM 配置</TabsTrigger>
             <TabsTrigger value="data">数据源配置</TabsTrigger>
           </TabsList>
 
           {/* LLM 配置 */}
-          <TabsContent value="llm" className="space-y-6">
+          <TabsContent value="llm" className="space-y-4 sm:space-y-6">
             {/* DeepSeek 配置 */}
-            <Card className="p-8">
-              <div className="flex items-start justify-between mb-6">
+            <Card className="p-4 sm:p-8">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-0 mb-4 sm:mb-6">
                 <div>
-                  <h2 className="text-2xl font-bold text-foreground">DeepSeek</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
+                  <h2 className="text-xl sm:text-2xl font-bold text-foreground">DeepSeek</h2>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
                     用于快速分析的国产大模型
                   </p>
                 </div>
                 {isDeepseekConfigured && (
-                  <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20">
+                  <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20 self-start">
                     <Check className="w-4 h-4 text-green-600" />
                     <span className="text-sm text-green-600">已配置</span>
                   </div>
@@ -225,13 +225,14 @@ export default function APIConfig({ onBack }: APIConfigProps = {}) {
                       value={formData.deepseekKey}
                       onChange={(e) => handleInputChange('deepseekKey', e.target.value)}
                       disabled={isSaving}
-                      className="flex-1"
+                      className="flex-1 h-11 sm:h-10"
                     />
                     <Button
                       variant="outline"
                       size="icon"
                       onClick={() => toggleShowKey('deepseek')}
                       disabled={!formData.deepseekKey}
+                      className="h-11 w-11 sm:h-10 sm:w-10"
                     >
                       {showKeys['deepseek'] ? (
                         <EyeOff className="w-4 h-4" />
@@ -245,7 +246,7 @@ export default function APIConfig({ onBack }: APIConfigProps = {}) {
                         size="icon"
                         onClick={() => handleDeleteKey('deepseek')}
                         disabled={isSaving}
-                        className="text-destructive hover:text-destructive"
+                        className="text-destructive hover:text-destructive h-11 w-11 sm:h-10 sm:w-10"
                       >
                         <Trash2 className="w-4 h-4" />
                       </Button>
