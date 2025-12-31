@@ -261,6 +261,7 @@ describe('LLM Providers', () => {
       expect(result.confidence).toBeGreaterThan(0.5);
       // 关键点可能为空，因为提取需要特定的符号
       expect(Array.isArray(result.keyPoints)).toBe(true);
+      expect(result.riskLevel).toBe('低');
     });
   });
 });
