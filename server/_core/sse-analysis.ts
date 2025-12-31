@@ -65,6 +65,18 @@ export function createSSERouter(): Router {
       const userIdParam = req.query.userId as string;
       const debateRoundsParam = req.query.debateRounds as string; // 辩论轮数（1-3）
 
+      // 详细日志记录请求参数
+      console.log('[SSE 分析请求] ========================================');
+      console.log('[SSE 分析请求] 时间:', new Date().toISOString());
+      console.log('[SSE 分析请求] 股票代码:', stockCode);
+      console.log('[SSE 分析请求] 市场:', market);
+      console.log('[SSE 分析请求] LLM 提供商:', llmProviderParam);
+      console.log('[SSE 分析请求] 多智能体模式:', useMultiAgent, '(原始值:', req.query.useMultiAgent, ')');
+      console.log('[SSE 分析请求] 辩论轮数:', debateRoundsParam);
+      console.log('[SSE 分析请求] 用户ID:', userIdParam);
+      console.log('[SSE 分析请求] User-Agent:', req.headers['user-agent']);
+      console.log('[SSE 分析请求] ========================================');
+
       // 验证参数
       if (!stockCode || !market) {
         sendEvent({
@@ -154,6 +166,7 @@ export function createSSERouter(): Router {
 
       // 如果启用多智能体分析
       if (useMultiAgent) {
+        console.log('[SSE 分析] >>> 启用多智能体分析模式 <<<');
         sendProgress('正在启动多智能体分析系统...', 20);
         
         // 构建股票数据
@@ -329,6 +342,7 @@ export function createSSERouter(): Router {
 
       } else {
         // 简单模式：单一 LLM 分析
+        console.log('[SSE 分析] >>> 使用简单模式（单一 LLM） <<<');
         sendProgress('使用简单模式分析...', 30);
         
         // 生成分析提示词

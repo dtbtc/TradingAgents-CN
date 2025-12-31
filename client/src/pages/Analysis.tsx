@@ -59,6 +59,7 @@ export default function Analysis() {
   
   const { 
     isAnalyzing, 
+    connectionStatus,
     progress, 
     result, 
     error, 
@@ -885,13 +886,41 @@ export default function Analysis() {
             <Card className="overflow-hidden">
               <div className="h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 animate-pulse" />
               <CardHeader className="pb-2 px-4 sm:px-6">
-                <CardTitle className="text-base sm:text-lg flex items-center gap-2">
-                  <div className="relative">
-                    <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                    <div className="absolute inset-0 h-5 w-5 animate-ping opacity-20 bg-primary rounded-full" />
-                  </div>
-                  分析进度
-                </CardTitle>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-base sm:text-lg flex items-center gap-2">
+                    <div className="relative">
+                      <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                      <div className="absolute inset-0 h-5 w-5 animate-ping opacity-20 bg-primary rounded-full" />
+                    </div>
+                    分析进度
+                  </CardTitle>
+                  {/* 分析模式指示器 */}
+                  <Badge variant={useMultiAgent ? "default" : "secondary"} className="text-xs">
+                    {useMultiAgent ? (
+                      <><Users className="h-3 w-3 mr-1" />多智能体模式</>
+                    ) : (
+                      <><Zap className="h-3 w-3 mr-1" />简单模式</>
+                    )}
+                  </Badge>
+                </div>
+                {/* 连接状态指示 */}
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1">
+                  <div className={`h-2 w-2 rounded-full ${
+                    connectionStatus === 'connected' ? 'bg-emerald-500 animate-pulse' :
+                    connectionStatus === 'connecting' ? 'bg-yellow-500 animate-pulse' :
+                    connectionStatus === 'reconnecting' ? 'bg-orange-500 animate-pulse' :
+                    connectionStatus === 'error' ? 'bg-red-500' :
+                    'bg-gray-500'
+                  }`} />
+                  <span>{
+                    connectionStatus === 'connected' ? '实时连接中' :
+                    connectionStatus === 'connecting' ? '正在连接...' :
+                    connectionStatus === 'reconnecting' ? '重新连接中...' :
+                    connectionStatus === 'error' ? '连接异常' :
+                    '未连接'
+                  }</span>
+                  {useMultiAgent && connectionStatus === 'connected' && <span>· {debateRounds} 轮辩论</span>}
+                </div>
               </CardHeader>
               <CardContent className="space-y-4 px-4 sm:px-6">
                 <div className="space-y-2">

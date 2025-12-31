@@ -1,6 +1,7 @@
 /**
  * SSE 分析 Hook
  * 用于实时接收多智能体分析进度和结果
+ * 包含连接状态监控、断开重连机制和详细日志
  */
 
 import { useState, useCallback, useRef } from 'react';
@@ -13,6 +14,9 @@ export interface SSEEvent {
   timestamp: number;
 }
 
+// 连接状态
+export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+
 // 进度状态
 export interface ProgressState {
   message: string;
@@ -21,6 +25,7 @@ export interface ProgressState {
   currentPhase?: string;
   completedAgents: string[];
   debateRounds: number;
+  analysisMode?: 'multi-agent' | 'simple'; // 当前分析模式
 }
 
 // 分析结果
@@ -75,6 +80,7 @@ export interface AnalysisParams {
 // Hook 返回类型
 export interface UseSSEAnalysisReturn {
   isAnalyzing: boolean;
+  connectionStatus: ConnectionStatus;
   progress: ProgressState;
   result: AnalysisResult | null;
   error: string | null;
@@ -103,13 +109,25 @@ function getUserFromStorage(): { id: number; openId: string } | null {
       }
     }
   } catch (e) {
-    console.error('解析用户信息失败:', e);
+    console.error('[SSE] 解析用户信息失败:', e);
   }
   return null;
 }
 
+// 日志函数
+function log(level: 'info' | 'warn' | 'error', message: string, data?: any) {
+  const timestamp = new Date().toISOString();
+  const prefix = `[SSE ${timestamp}]`;
+  if (data) {
+    console[level](prefix, message, data);
+  } else {
+    console[level](prefix, message);
+  }
+}
+
 export function useSSEAnalysis(): UseSSEAnalysisReturn {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   const [progress, setProgress] = useState<ProgressState>({
     message: '',
     progress: 0,
@@ -119,44 +137,67 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   
-  const eventSourceRef = useRef<EventSource | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const paramsRef = useRef<AnalysisParams | null>(null);
+  const retryCountRef = useRef(0);
+  const maxRetries = 3;
+  const lastEventTimeRef = useRef<number>(0);
+  const heartbeatIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  const cancelAnalysis = useCallback(() => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
+  // 清理函数
+  const cleanup = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
-    setIsAnalyzing(false);
+    if (heartbeatIntervalRef.current) {
+      clearInterval(heartbeatIntervalRef.current);
+      heartbeatIntervalRef.current = null;
+    }
   }, []);
 
-  const startAnalysis = useCallback((params: AnalysisParams) => {
-    // 取消之前的分析
-    cancelAnalysis();
+  const cancelAnalysis = useCallback(() => {
+    log('info', '用户取消分析');
+    cleanup();
+    setIsAnalyzing(false);
+    setConnectionStatus('disconnected');
+    retryCountRef.current = 0;
+  }, [cleanup]);
+
+  // 执行分析的核心函数
+  const executeAnalysis = useCallback((params: AnalysisParams, isRetry: boolean = false) => {
+    // 清理之前的连接
+    cleanup();
     
-    // 重置状态
-    setIsAnalyzing(true);
-    setResult(null);
-    setError(null);
-    setProgress({
-      message: '正在连接分析服务...',
-      progress: 0,
-      completedAgents: [],
-      debateRounds: 0,
+    if (!isRetry) {
+      // 重置状态（仅在非重试时）
+      setResult(null);
+      setError(null);
+      setProgress({
+        message: '正在连接分析服务...',
+        progress: 0,
+        completedAgents: [],
+        debateRounds: 0,
+        analysisMode: params.useMultiAgent ? 'multi-agent' : 'simple',
+      });
+    }
+
+    setConnectionStatus(isRetry ? 'reconnecting' : 'connecting');
+    log('info', isRetry ? '尝试重新连接...' : '开始分析', {
+      stockCode: params.stockCode,
+      market: params.market,
+      useMultiAgent: params.useMultiAgent,
+      debateRounds: params.debateRounds,
+      retryCount: retryCountRef.current,
     });
 
-    // 获取用户信息（测试版本：允许游客访问）
+    // 获取用户信息
     const user = getUserFromStorage();
     const token = getCookie(COOKIE_NAME);
     
-    // 测试版本：即使未登录也允许使用（游客模式）
     const isGuestMode = !user && !token;
     if (isGuestMode) {
-      console.log('[SSE] 游客模式访问');
+      log('info', '游客模式访问');
     }
 
     // 构建 SSE URL
@@ -165,82 +206,48 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
     url.searchParams.set('market', params.market);
     url.searchParams.set('llmProvider', params.llmProvider);
     url.searchParams.set('useMultiAgent', String(params.useMultiAgent));
-    // 辩论轮数
+    
     if (params.debateRounds) {
       url.searchParams.set('debateRounds', String(params.debateRounds));
     }
-    // 优先使用 cookie，如果没有则使用 userId，游客模式使用 userId=0
+    
     if (token) {
       url.searchParams.set('token', token);
     }
     if (user) {
       url.searchParams.set('userId', String(user.id));
     } else {
-      // 游客模式：使用 userId=0
       url.searchParams.set('userId', '0');
     }
 
-    // 使用 fetch + ReadableStream 处理 SSE（更好的错误处理）
+    log('info', '请求 URL', url.toString());
+
+    // 创建 AbortController
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
-    fetch(url.toString(), {
-      method: 'GET',
-      headers: {
-        'Accept': 'text/event-stream',
-      },
-      signal: abortController.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
+    // 记录开始时间
+    const startTime = Date.now();
+    lastEventTimeRef.current = startTime;
 
-        const reader = response.body?.getReader();
-        if (!reader) {
-          throw new Error('无法读取响应流');
-        }
-
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          
-          if (done) {
-            break;
-          }
-
-          buffer += decoder.decode(value, { stream: true });
-          
-          // 处理 SSE 数据
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || ''; // 保留不完整的行
-
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              try {
-                const event: SSEEvent = JSON.parse(line.slice(6));
-                handleSSEEvent(event);
-              } catch (e) {
-                console.error('解析 SSE 事件失败:', e, line);
-              }
-            }
-          }
-        }
-      })
-      .catch((err) => {
-        if (err.name === 'AbortError') {
-          console.log('分析已取消');
-          return;
-        }
-        console.error('SSE 连接错误:', err);
-        setError(err.message || '连接分析服务失败');
-        setIsAnalyzing(false);
-      });
+    // 设置心跳检测（每 30 秒检查一次）
+    heartbeatIntervalRef.current = setInterval(() => {
+      const timeSinceLastEvent = Date.now() - lastEventTimeRef.current;
+      if (timeSinceLastEvent > 60000) { // 60 秒无事件
+        log('warn', '连接可能已断开，超过 60 秒无事件');
+        setConnectionStatus('error');
+        setProgress(prev => ({
+          ...prev,
+          message: '连接可能已断开，请检查网络...',
+        }));
+      }
+    }, 30000);
 
     // 处理 SSE 事件
     function handleSSEEvent(event: SSEEvent) {
+      lastEventTimeRef.current = Date.now();
+      log('info', `收到事件: ${event.type}`, event.data);
+
       switch (event.type) {
         case 'progress':
           setProgress(prev => ({
@@ -278,11 +285,14 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
           setProgress(prev => ({
             ...prev,
             debateRounds: event.data.round,
-            message: `辩论第 ${event.data.round} 轮完成`,
+            message: `辩论第 ${event.data.round}/${event.data.totalRounds || params.debateRounds} 轮完成`,
           }));
           break;
 
         case 'result':
+          const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+          log('info', `分析完成，耗时 ${duration} 秒`);
+          
           if (event.data.success && event.data.data) {
             setResult({
               ...event.data.data,
@@ -290,23 +300,131 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
             });
             setProgress(prev => ({
               ...prev,
-              message: '分析完成！',
+              message: `分析完成！耗时 ${duration} 秒`,
               progress: 100,
             }));
           }
           setIsAnalyzing(false);
+          setConnectionStatus('disconnected');
+          cleanup();
+          retryCountRef.current = 0;
           break;
 
         case 'error':
+          log('error', '服务器返回错误', event.data);
           setError(event.data.message);
           setIsAnalyzing(false);
+          setConnectionStatus('error');
+          cleanup();
           break;
       }
     }
-  }, [cancelAnalysis]);
+
+    // 发起请求
+    fetch(url.toString(), {
+      method: 'GET',
+      headers: {
+        'Accept': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+      },
+      signal: abortController.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        setConnectionStatus('connected');
+        log('info', '连接已建立');
+        retryCountRef.current = 0; // 连接成功，重置重试计数
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new Error('无法读取响应流');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let eventCount = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          
+          if (done) {
+            log('info', `流结束，共收到 ${eventCount} 个事件`);
+            break;
+          }
+
+          buffer += decoder.decode(value, { stream: true });
+          
+          // 处理 SSE 数据
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              try {
+                const event: SSEEvent = JSON.parse(line.slice(6));
+                eventCount++;
+                handleSSEEvent(event);
+              } catch (e) {
+                log('error', '解析 SSE 事件失败', { error: e, line });
+              }
+            }
+          }
+        }
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') {
+          log('info', '请求已取消');
+          return;
+        }
+
+        log('error', '连接错误', err);
+
+        // 尝试重连
+        if (retryCountRef.current < maxRetries && paramsRef.current) {
+          retryCountRef.current++;
+          log('info', `尝试重连 (${retryCountRef.current}/${maxRetries})...`);
+          setConnectionStatus('reconnecting');
+          setProgress(prev => ({
+            ...prev,
+            message: `连接中断，正在重连 (${retryCountRef.current}/${maxRetries})...`,
+          }));
+          
+          // 延迟重连
+          setTimeout(() => {
+            if (paramsRef.current) {
+              executeAnalysis(paramsRef.current, true);
+            }
+          }, 2000 * retryCountRef.current); // 递增延迟
+        } else {
+          setError(`连接失败: ${err.message}。请检查网络后重试。`);
+          setIsAnalyzing(false);
+          setConnectionStatus('error');
+          cleanup();
+        }
+      });
+  }, [cleanup]);
+
+  const startAnalysis = useCallback((params: AnalysisParams) => {
+    // 保存参数用于重连
+    paramsRef.current = params;
+    retryCountRef.current = 0;
+    
+    // 取消之前的分析
+    cancelAnalysis();
+    
+    // 设置分析状态
+    setIsAnalyzing(true);
+    
+    // 执行分析
+    executeAnalysis(params, false);
+  }, [cancelAnalysis, executeAnalysis]);
 
   return {
     isAnalyzing,
+    connectionStatus,
     progress,
     result,
     error,
