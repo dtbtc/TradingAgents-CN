@@ -231,17 +231,18 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
     lastEventTimeRef.current = startTime;
 
     // 设置心跳检测（每 30 秒检查一次）
+    // 服务端每 15 秒发送心跳，所以 45 秒无事件表示连接可能有问题
     heartbeatIntervalRef.current = setInterval(() => {
       const timeSinceLastEvent = Date.now() - lastEventTimeRef.current;
-      if (timeSinceLastEvent > 60000) { // 60 秒无事件
-        log('warn', '连接可能已断开，超过 60 秒无事件');
+      if (timeSinceLastEvent > 45000) { // 45 秒无事件（服务端心跳间隔 15 秒 x 3）
+        log('warn', '连接可能已断开，超过 45 秒无事件');
         setConnectionStatus('error');
         setProgress(prev => ({
           ...prev,
           message: '连接可能已断开，请检查网络...',
         }));
       }
-    }, 30000);
+    }, 20000); // 每 20 秒检查一次
 
     // 处理 SSE 事件
     function handleSSEEvent(event: SSEEvent) {
@@ -362,6 +363,12 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
           buffer = lines.pop() || '';
 
           for (const line of lines) {
+            // 处理服务端心跳（以 : 开头的行是 SSE 注释/心跳）
+            if (line.startsWith(':')) {
+              lastEventTimeRef.current = Date.now();
+              // 心跳不记录日志，避免日志污染
+              continue;
+            }
             if (line.startsWith('data: ')) {
               try {
                 const event: SSEEvent = JSON.parse(line.slice(6));

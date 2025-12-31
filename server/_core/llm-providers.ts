@@ -144,7 +144,14 @@ async function fetchWithRetry(
       return response;
     } catch (error: any) {
       lastError = error;
-      console.warn(`[LLM] 请求失败 (尝试 ${attempt + 1}/${config.maxRetries + 1}):`, error.message);
+      // 详细记录错误信息，帮助诊断问题
+      const errorDetails = {
+        message: error.message,
+        code: error.code,
+        cause: error.cause?.message || error.cause,
+        type: error.name,
+      };
+      console.warn(`[LLM] 请求失败 (尝试 ${attempt + 1}/${config.maxRetries + 1}):`, JSON.stringify(errorDetails));
       
       // 如果是不可重试的错误，直接抛出
       if (!isRetryableError(error)) {

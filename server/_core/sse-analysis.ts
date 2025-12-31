@@ -46,6 +46,23 @@ export function createSSERouter(): Router {
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     };
 
+    // 服务端心跳机制：每 15 秒发送一次心跳，防止连接超时
+    const heartbeatInterval = setInterval(() => {
+      try {
+        // 发送 SSE 注释作为心跳（以 : 开头的行是注释，不会触发客户端事件）
+        res.write(`: heartbeat ${Date.now()}\n\n`);
+      } catch (e) {
+        // 连接已关闭，清理心跳
+        clearInterval(heartbeatInterval);
+      }
+    }, 15000);
+
+    // 在请求结束时清理心跳
+    req.on('close', () => {
+      clearInterval(heartbeatInterval);
+      console.log('[SSE] 客户端连接关闭');
+    });
+
     // 发送进度更新
     const sendProgress = (message: string, progress?: number) => {
       sendEvent({
@@ -426,6 +443,8 @@ export function createSSERouter(): Router {
         timestamp: Date.now(),
       });
     } finally {
+      // 清理心跳定时器
+      clearInterval(heartbeatInterval);
       res.end();
     }
   });
