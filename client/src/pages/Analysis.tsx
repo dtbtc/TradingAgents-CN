@@ -1,381 +1,472 @@
-'use client';
-
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, Loader2, TrendingUp, TrendingDown, AlertTriangle, CheckCircle } from 'lucide-react';
+import { AlertCircle, Loader2, TrendingUp, TrendingDown, CheckCircle, Users, MessageSquare, Shield, BarChart3, StopCircle } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
-import { trpc } from '@/lib/trpc';
-
-interface AnalysisResult {
-  stockCode: string;
-  stockName: string;
-  market: 'cn' | 'hk' | 'us';
-  currentPrice: number;
-  priceChange: number;
-  priceChangePercent: number;
-  sentiment: '看多' | '看空' | '中立';
-  confidence: number;
-  recommendation: '买入' | '卖出' | '持有';
-  riskLevel: '低' | '中等' | '高';
-  analysis: string;
-  keyPoints: string[];
-  llmProvider: 'deepseek' | 'dashscope';
-  timestamp: Date;
-  usage?: {
-    promptTokens: number;
-    completionTokens: number;
-    totalTokens: number;
-  };
-}
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Progress } from '@/components/ui/progress';
+import { useSSEAnalysis } from '@/hooks/useSSEAnalysis';
 
 export default function Analysis() {
   const [stockCode, setStockCode] = useState('000001.SZ');
   const [market, setMarket] = useState<'cn' | 'hk' | 'us'>('cn');
   const [llmProvider, setLlmProvider] = useState<'deepseek' | 'dashscope'>('deepseek');
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<string>('');
+  const [useMultiAgent, setUseMultiAgent] = useState(true);
+  
+  const { 
+    isAnalyzing, 
+    progress, 
+    result, 
+    error, 
+    startAnalysis, 
+    cancelAnalysis 
+  } = useSSEAnalysis();
 
-  // 使用 tRPC mutation
-  const analyzeStockMutation = trpc.trading.analyzeStock.useMutation({
-    onSuccess: (data) => {
-      if (data.success && data.data) {
-        setResult({
-          ...data.data,
-          timestamp: new Date(data.data.timestamp),
-        });
-        toast.success(`${stockCode} 的分析已完成`);
-      } else {
-        throw new Error('分析返回数据格式错误');
-      }
-    },
-    onError: (err) => {
-      const errorMessage = err.message || '分析过程中发生错误';
-      console.error('分析错误:', errorMessage);
-      setError(errorMessage);
-      toast.error(errorMessage);
-    },
-  });
+  useEffect(() => {
+    if (error) {
+      toast.error(error);
+    }
+  }, [error]);
 
-  const handleAnalyze = async () => {
+  useEffect(() => {
+    if (result) {
+      toast.success(`${result.stockName} 的分析已完成`);
+    }
+  }, [result]);
+
+  const handleAnalyze = () => {
     if (!stockCode.trim()) {
       toast.error('请输入股票代码');
       return;
     }
+    startAnalysis({
+      stockCode: stockCode.trim(),
+      market,
+      llmProvider,
+      useMultiAgent,
+    });
+  };
 
-    setLoading(true);
-    setError(null);
-    setResult(null);
-    setProgress('正在获取股票数据...');
-
-    try {
-      // 调用真实的后端 API
-      await analyzeStockMutation.mutateAsync({
-        stockCode: stockCode.trim(),
-        market,
-        llmProvider,
-      });
-    } catch (err) {
-      // 错误已在 onError 中处理
-    } finally {
-      setLoading(false);
-      setProgress('');
-    }
+  const handleCancel = () => {
+    cancelAnalysis();
+    toast.info('分析已取消');
   };
 
   const getSentimentColor = (sentiment: string) => {
-    switch (sentiment) {
-      case '看多':
-        return 'bg-green-500/10 text-green-700 border-green-200';
-      case '看空':
-        return 'bg-red-500/10 text-red-700 border-red-200';
-      default:
-        return 'bg-yellow-500/10 text-yellow-700 border-yellow-200';
-    }
+    const s = sentiment.toLowerCase();
+    if (s.includes('bullish') || s.includes('看多')) return 'bg-green-500/10 text-green-700 border-green-200';
+    if (s.includes('bearish') || s.includes('看空')) return 'bg-red-500/10 text-red-700 border-red-200';
+    return 'bg-yellow-500/10 text-yellow-700 border-yellow-200';
   };
 
-  const getRecommendationColor = (recommendation: string) => {
-    switch (recommendation) {
-      case '买入':
-        return 'bg-green-500/10 text-green-700';
-      case '卖出':
-        return 'bg-red-500/10 text-red-700';
-      default:
-        return 'bg-blue-500/10 text-blue-700';
-    }
+  const getRecommendationColor = (rec: string) => {
+    const r = rec.toLowerCase();
+    if (r.includes('buy') || r.includes('买入')) return 'bg-green-500/10 text-green-700 border-green-200';
+    if (r.includes('sell') || r.includes('卖出')) return 'bg-red-500/10 text-red-700 border-red-200';
+    return 'bg-yellow-500/10 text-yellow-700 border-yellow-200';
   };
 
   const getRiskColor = (risk: string) => {
-    switch (risk) {
-      case '低':
-        return 'bg-green-500/10 text-green-700';
-      case '中等':
-        return 'bg-yellow-500/10 text-yellow-700';
-      case '高':
-        return 'bg-red-500/10 text-red-700';
-      default:
-        return 'bg-gray-500/10 text-gray-700';
-    }
+    const r = risk.toLowerCase();
+    if (r.includes('low') || r.includes('低')) return 'bg-green-500/10 text-green-700 border-green-200';
+    if (r.includes('high') || r.includes('高')) return 'bg-red-500/10 text-red-700 border-red-200';
+    return 'bg-yellow-500/10 text-yellow-700 border-yellow-200';
+  };
+
+  const formatSentiment = (sentiment: string) => {
+    const s = sentiment.toLowerCase();
+    if (s.includes('very_bullish')) return '强烈看多';
+    if (s.includes('bullish')) return '看多';
+    if (s.includes('very_bearish')) return '强烈看空';
+    if (s.includes('bearish')) return '看空';
+    if (s.includes('neutral')) return '中立';
+    return sentiment;
+  };
+
+  const formatRecommendation = (rec: string) => {
+    const r = rec.toLowerCase();
+    if (r.includes('strong_buy')) return '强烈买入';
+    if (r.includes('buy')) return '买入';
+    if (r.includes('strong_sell')) return '强烈卖出';
+    if (r.includes('sell')) return '卖出';
+    if (r.includes('hold')) return '持有';
+    return rec;
+  };
+
+  const formatRisk = (risk: string) => {
+    const r = risk.toLowerCase();
+    if (r.includes('very_high')) return '极高';
+    if (r.includes('high')) return '高';
+    if (r.includes('medium')) return '中等';
+    if (r.includes('low')) return '低';
+    return risk;
+  };
+
+  const formatDetailValue = (value: any): string => {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'object' && value !== null) return JSON.stringify(value, null, 2);
+    return String(value);
   };
 
   return (
     <div className="space-y-6">
-      {/* 分析参数卡片 */}
-      <Card className="border-blue-200">
+      <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-blue-600" />
-            分析参数
+            <BarChart3 className="h-5 w-5" />
+            股票分析
           </CardTitle>
-          <CardDescription>输入股票代码并选择分析参数，使用真实 AI 进行分析</CardDescription>
+          <CardDescription>
+            {useMultiAgent 
+              ? '使用多智能体系统进行深度分析，包括市场分析、基本面分析、多空辩论等'
+              : '使用单一 LLM 进行快速分析'
+            }
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* 股票代码输入 */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">股票代码</label>
               <Input
-                placeholder="例如: 000001.SZ, AAPL, 00700.HK"
+                placeholder="例如: 000001.SZ"
                 value={stockCode}
                 onChange={(e) => setStockCode(e.target.value)}
-                disabled={loading}
+                disabled={isAnalyzing}
               />
-              <p className="text-xs text-gray-500">
-                A股: 000001.SZ | 港股: 00700.HK | 美股: AAPL
-              </p>
             </div>
-
-            {/* 市场选择 */}
             <div className="space-y-2">
               <label className="text-sm font-medium">市场</label>
-              <Select value={market} onValueChange={(value: any) => setMarket(value)} disabled={loading}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
+              <Select value={market} onValueChange={(v) => setMarket(v as 'cn' | 'hk' | 'us')} disabled={isAnalyzing}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="cn">A 股</SelectItem>
+                  <SelectItem value="cn">A股</SelectItem>
                   <SelectItem value="hk">港股</SelectItem>
                   <SelectItem value="us">美股</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-
-            {/* LLM 提供商选择 */}
             <div className="space-y-2">
               <label className="text-sm font-medium">LLM 提供商</label>
-              <Select value={llmProvider} onValueChange={(value: any) => setLlmProvider(value)} disabled={loading}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
+              <Select value={llmProvider} onValueChange={(v) => setLlmProvider(v as 'deepseek' | 'dashscope')} disabled={isAnalyzing}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="deepseek">DeepSeek</SelectItem>
                   <SelectItem value="dashscope">通义千问</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">分析模式</label>
+              <div className="flex items-center space-x-2 h-10">
+                <Switch id="multi-agent" checked={useMultiAgent} onCheckedChange={setUseMultiAgent} disabled={isAnalyzing} />
+                <Label htmlFor="multi-agent" className="flex items-center gap-1">
+                  <Users className="h-4 w-4" />
+                  多智能体
+                </Label>
+              </div>
+            </div>
           </div>
-
-          {/* 开始分析按钮 */}
-          <Button
-            onClick={handleAnalyze}
-            disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700"
-            size="lg"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                {progress || '分析中...'}
-              </>
-            ) : (
-              <>
-                <TrendingUp className="w-4 h-4 mr-2" />
-                开始分析
-              </>
+          
+          <div className="flex gap-2">
+            <Button onClick={handleAnalyze} disabled={isAnalyzing} className="flex-1">
+              {isAnalyzing ? (
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />分析中...</>
+              ) : (
+                <>{useMultiAgent ? <Users className="mr-2 h-4 w-4" /> : <BarChart3 className="mr-2 h-4 w-4" />}开始分析</>
+              )}
+            </Button>
+            {isAnalyzing && (
+              <Button variant="outline" onClick={handleCancel}>
+                <StopCircle className="mr-2 h-4 w-4" />取消
+              </Button>
             )}
-          </Button>
-
-          {/* 提示信息 */}
-          <div className="flex items-center gap-2 text-sm text-gray-500">
-            <AlertTriangle className="w-4 h-4" />
-            <span>请确保已在配置页面设置 DeepSeek 或通义千问 API Key</span>
           </div>
         </CardContent>
       </Card>
 
-      {/* 错误提示 */}
-      {error && (
+      {isAnalyzing && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Loader2 className="h-5 w-5 animate-spin" />分析进度
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span>{progress.message}</span>
+                <span>{progress.progress}%</span>
+              </div>
+              <Progress value={progress.progress} className="h-2" />
+            </div>
+            
+            {progress.completedAgents.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-sm font-medium">已完成的智能体:</div>
+                <div className="flex flex-wrap gap-2">
+                  {progress.completedAgents.map((agent, index) => (
+                    <Badge key={index} variant="secondary" className="flex items-center gap-1">
+                      <CheckCircle className="h-3 w-3 text-green-500" />{agent}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {progress.currentAgent && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />当前: {progress.currentAgent}
+              </div>
+            )}
+
+            {progress.debateRounds > 0 && (
+              <div className="text-sm text-muted-foreground">辩论轮次: {progress.debateRounds}</div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {error && !isAnalyzing && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
-      {/* 分析结果 */}
       {result && (
-        <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="overview">概览</TabsTrigger>
-            <TabsTrigger value="analysis">详细分析</TabsTrigger>
-            <TabsTrigger value="metrics">指标</TabsTrigger>
-          </TabsList>
-
-          {/* 概览标签页 */}
-          <TabsContent value="overview" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="text-2xl">{result.stockName}</CardTitle>
-                    <CardDescription>
-                      {result.market === 'cn' ? 'A 股' : result.market === 'hk' ? '港股' : '美股'} | {result.stockCode}
-                    </CardDescription>
-                  </div>
-                  <Badge variant="outline" className="flex items-center gap-1">
-                    <CheckCircle className="w-3 h-3" />
-                    {result.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'}
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                {/* 价格信息 */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="space-y-1">
-                    <p className="text-sm text-gray-600">当前价格</p>
-                    <p className="text-2xl font-bold">{result.currentPrice.toFixed(2)}</p>
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-sm text-gray-600">涨跌</p>
-                    <div className="flex items-center gap-2">
-                      {result.priceChange >= 0 ? (
-                        <TrendingUp className="w-5 h-5 text-green-600" />
-                      ) : (
-                        <TrendingDown className="w-5 h-5 text-red-600" />
-                      )}
-                      <span className={`text-lg font-bold ${result.priceChange >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                        {result.priceChange >= 0 ? '+' : ''}{result.priceChange.toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-sm text-gray-600">涨跌幅</p>
-                    <p className={`text-lg font-bold ${result.priceChangePercent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                      {result.priceChangePercent >= 0 ? '+' : ''}{result.priceChangePercent.toFixed(2)}%
-                    </p>
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-sm text-gray-600">置信度</p>
-                    <p className="text-lg font-bold">{(result.confidence * 100).toFixed(0)}%</p>
-                  </div>
-                </div>
-
-                {/* 投资建议 */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <Card className="bg-gray-50">
-                    <CardContent className="pt-6">
-                      <p className="text-sm text-gray-600 mb-2">情绪</p>
-                      <Badge className={`${getSentimentColor(result.sentiment)} border`}>
-                        {result.sentiment}
-                      </Badge>
-                    </CardContent>
-                  </Card>
-                  <Card className="bg-gray-50">
-                    <CardContent className="pt-6">
-                      <p className="text-sm text-gray-600 mb-2">建议</p>
-                      <Badge className={`${getRecommendationColor(result.recommendation)} border`}>
-                        {result.recommendation}
-                      </Badge>
-                    </CardContent>
-                  </Card>
-                  <Card className="bg-gray-50">
-                    <CardContent className="pt-6">
-                      <p className="text-sm text-gray-600 mb-2">风险</p>
-                      <Badge className={`${getRiskColor(result.riskLevel)} border`}>
-                        {result.riskLevel}
-                      </Badge>
-                    </CardContent>
-                  </Card>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* 详细分析标签页 */}
-          <TabsContent value="analysis">
-            <Card>
-              <CardHeader>
-                <CardTitle>AI 分析报告</CardTitle>
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-xl">{result.stockName} ({result.stockCode})</CardTitle>
                 <CardDescription>
-                  由 {result.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'} 生成
+                  分析时间: {result.timestamp.toLocaleString()} | 
+                  LLM: {result.llmProvider === 'deepseek' ? 'DeepSeek' : '通义千问'}
+                  {result.multiAgentDetails && ' | 多智能体分析'}
                 </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="prose prose-sm max-w-none dark:prose-invert">
-                  <p className="whitespace-pre-wrap text-gray-700 leading-relaxed">{result.analysis}</p>
+              </div>
+              <div className="text-right">
+                <div className="text-2xl font-bold">¥{result.currentPrice.toFixed(2)}</div>
+                <div className={`text-sm ${result.priceChange >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {result.priceChange >= 0 ? '+' : ''}{result.priceChange.toFixed(2)} 
+                  ({result.priceChangePercent >= 0 ? '+' : ''}{result.priceChangePercent.toFixed(2)}%)
                 </div>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              <div className="text-center p-3 bg-muted/50 rounded-lg">
+                <div className="text-sm text-muted-foreground mb-1">情绪</div>
+                <Badge variant="outline" className={getSentimentColor(result.sentiment)}>
+                  {formatSentiment(result.sentiment)}
+                </Badge>
+              </div>
+              <div className="text-center p-3 bg-muted/50 rounded-lg">
+                <div className="text-sm text-muted-foreground mb-1">建议</div>
+                <Badge variant="outline" className={getRecommendationColor(result.recommendation)}>
+                  {formatRecommendation(result.recommendation)}
+                </Badge>
+              </div>
+              <div className="text-center p-3 bg-muted/50 rounded-lg">
+                <div className="text-sm text-muted-foreground mb-1">风险</div>
+                <Badge variant="outline" className={getRiskColor(result.riskLevel)}>
+                  {formatRisk(result.riskLevel)}
+                </Badge>
+              </div>
+              <div className="text-center p-3 bg-muted/50 rounded-lg">
+                <div className="text-sm text-muted-foreground mb-1">置信度</div>
+                <div className="text-lg font-semibold">{result.confidence}%</div>
+              </div>
+            </div>
 
-                {result.keyPoints && result.keyPoints.length > 0 && (
-                  <div className="mt-6 space-y-2">
-                    <h4 className="font-semibold">关键要点</h4>
-                    <ul className="space-y-2">
-                      {result.keyPoints.map((point, index) => (
-                        <li key={index} className="flex gap-2 text-sm">
-                          <span className="text-blue-600 font-bold">•</span>
-                          <span>{point}</span>
-                        </li>
-                      ))}
+            <Tabs defaultValue="summary" className="w-full">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="summary">分析摘要</TabsTrigger>
+                <TabsTrigger value="details">详细分析</TabsTrigger>
+                {result.multiAgentDetails && (
+                  <>
+                    <TabsTrigger value="agents">智能体分析</TabsTrigger>
+                    <TabsTrigger value="debate">多空辩论</TabsTrigger>
+                  </>
+                )}
+              </TabsList>
+              
+              <TabsContent value="summary" className="mt-4">
+                <div className="space-y-4">
+                  <div>
+                    <h4 className="font-medium mb-2 flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />关键要点
+                    </h4>
+                    <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
+                      {result.keyPoints.map((point, index) => (<li key={index}>{point}</li>))}
                     </ul>
                   </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* 指标标签页 */}
-          <TabsContent value="metrics">
-            <Card>
-              <CardHeader>
-                <CardTitle>API 使用情况</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {result.usage ? (
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="space-y-1">
-                      <p className="text-sm text-gray-600">提示词 Token</p>
-                      <p className="text-2xl font-bold">{result.usage.promptTokens}</p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm text-gray-600">完成 Token</p>
-                      <p className="text-2xl font-bold">{result.usage.completionTokens}</p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm text-gray-600">总 Token</p>
-                      <p className="text-2xl font-bold">{result.usage.totalTokens}</p>
-                    </div>
+                </div>
+              </TabsContent>
+              
+              <TabsContent value="details" className="mt-4">
+                <ScrollArea className="h-[400px] pr-4">
+                  <div className="prose prose-sm dark:prose-invert max-w-none">
+                    <div className="whitespace-pre-wrap text-sm">{result.analysis}</div>
                   </div>
-                ) : (
-                  <p className="text-gray-600">暂无 API 使用数据</p>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      )}
+                </ScrollArea>
+              </TabsContent>
 
-      {/* 等待分析提示 */}
-      {!result && !error && !loading && (
-        <Card className="border-dashed">
-          <CardContent className="pt-12 pb-12 text-center">
-            <TrendingUp className="w-12 h-12 mx-auto mb-4 text-gray-400" />
-            <p className="text-gray-600">等待分析</p>
-            <p className="text-sm text-gray-500 mt-2">输入股票代码并点击"开始分析"获取真实 AI 分析结果</p>
+              {result.multiAgentDetails && (
+                <>
+                  <TabsContent value="agents" className="mt-4">
+                    <Accordion type="multiple" className="w-full">
+                      {result.multiAgentDetails.marketAnalysis && (
+                        <AccordionItem value="market">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><TrendingUp className="h-4 w-4" />市场分析师</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{result.multiAgentDetails.marketAnalysis}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+                      
+                      {result.multiAgentDetails.fundamentalsAnalysis && (
+                        <AccordionItem value="fundamentals">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><BarChart3 className="h-4 w-4" />基本面分析师</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{result.multiAgentDetails.fundamentalsAnalysis}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+                      
+                      {result.multiAgentDetails.newsAnalysis && (
+                        <AccordionItem value="news">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><MessageSquare className="h-4 w-4" />新闻分析师</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{result.multiAgentDetails.newsAnalysis}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+
+                      {result.multiAgentDetails.socialAnalysis && (
+                        <AccordionItem value="social">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><Users className="h-4 w-4" />社交媒体分析师</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{result.multiAgentDetails.socialAnalysis}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+                      
+                      {result.multiAgentDetails.riskAssessment && (
+                        <AccordionItem value="risk">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><Shield className="h-4 w-4" />风控经理</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{formatDetailValue(result.multiAgentDetails.riskAssessment)}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+
+                      {result.multiAgentDetails.managerDecision && (
+                        <AccordionItem value="manager">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><Users className="h-4 w-4" />研究经理决策</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{result.multiAgentDetails.managerDecision}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+
+                      {result.multiAgentDetails.tradingPlan && (
+                        <AccordionItem value="trading">
+                          <AccordionTrigger className="text-sm">
+                            <div className="flex items-center gap-2"><TrendingUp className="h-4 w-4" />交易计划</div>
+                          </AccordionTrigger>
+                          <AccordionContent>
+                            <div className="text-sm text-muted-foreground whitespace-pre-wrap">{formatDetailValue(result.multiAgentDetails.tradingPlan)}</div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      )}
+                    </Accordion>
+                  </TabsContent>
+
+                  <TabsContent value="debate" className="mt-4">
+                    <div className="space-y-4">
+                      {result.multiAgentDetails.bullArguments && (
+                        <div className="p-4 bg-green-500/5 border border-green-200 rounded-lg">
+                          <h4 className="font-medium text-green-700 mb-2 flex items-center gap-2">
+                            <TrendingUp className="h-4 w-4" />多头研究员论点
+                          </h4>
+                          <div className="text-sm text-green-600 whitespace-pre-wrap">
+                            {typeof result.multiAgentDetails.bullArguments === 'string' 
+                              ? result.multiAgentDetails.bullArguments
+                              : formatDetailValue(result.multiAgentDetails.bullArguments)}
+                          </div>
+                        </div>
+                      )}
+
+                      {result.multiAgentDetails.bearArguments && (
+                        <div className="p-4 bg-red-500/5 border border-red-200 rounded-lg">
+                          <h4 className="font-medium text-red-700 mb-2 flex items-center gap-2">
+                            <TrendingDown className="h-4 w-4" />空头研究员论点
+                          </h4>
+                          <div className="text-sm text-red-600 whitespace-pre-wrap">
+                            {typeof result.multiAgentDetails.bearArguments === 'string'
+                              ? result.multiAgentDetails.bearArguments
+                              : formatDetailValue(result.multiAgentDetails.bearArguments)}
+                          </div>
+                        </div>
+                      )}
+
+                      {result.multiAgentDetails.debateRounds && result.multiAgentDetails.debateRounds.length > 0 && (
+                        <div className="space-y-3">
+                          <h4 className="font-medium flex items-center gap-2">
+                            <MessageSquare className="h-4 w-4" />辩论记录
+                          </h4>
+                          {result.multiAgentDetails.debateRounds.map((round, index) => (
+                            <div key={index} className="border rounded-lg p-3">
+                              <div className="text-xs text-muted-foreground mb-2">第 {round.round} 轮</div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div className="p-2 bg-green-500/5 rounded text-sm">
+                                  <div className="font-medium text-green-700 mb-1">多头</div>
+                                  <div className="text-green-600 whitespace-pre-wrap">{round.bullArgument}</div>
+                                </div>
+                                <div className="p-2 bg-red-500/5 rounded text-sm">
+                                  <div className="font-medium text-red-700 mb-1">空头</div>
+                                  <div className="text-red-600 whitespace-pre-wrap">{round.bearArgument}</div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </TabsContent>
+                </>
+              )}
+            </Tabs>
+
+            {result.usage && (
+              <div className="mt-4 pt-4 border-t text-xs text-muted-foreground">
+                Token 使用: 提示词 {result.usage.promptTokens} | 
+                生成 {result.usage.completionTokens} | 
+                总计 {result.usage.totalTokens}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

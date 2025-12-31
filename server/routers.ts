@@ -21,6 +21,16 @@ import {
   type LLMMessage 
 } from "./_core/llm-providers";
 import { getStockInfo, getStockNews } from "./_core/stock-data";
+import {
+  analyzeStock as multiAgentAnalyze,
+  WorkflowPhase,
+  type TradingState,
+  type FinalRecommendation,
+  type StockData,
+  Recommendation,
+  Sentiment,
+  RiskLevel,
+} from "./_core/agents";
 
 export const appRouter = router({
   system: systemRouter,
@@ -103,62 +113,48 @@ export const appRouter = router({
             throw new Error('讯投研 API Key 长度不足');
           }
 
-          // 测试 API 连接
-          const testResults: Record<string, any> = {};
-          
-          if (input.deepseekKey) {
-            testResults.deepseek = await testAPIConnection(
-              'deepseek',
-              input.deepseekKey,
-              input.deepseekUrl
-            );
-          }
-
-          if (input.dashscopeKey) {
-            testResults.dashscope = await testAPIConnection('dashscope', input.dashscopeKey);
-          }
-
-          if (input.tushareToken) {
-            testResults.tushare = await testAPIConnection('tushare', input.tushareToken);
-          }
-
-          if (input.xuntouKey) {
-            testResults.xuntou = await testAPIConnection('xuntou', input.xuntouKey);
-          }
-
-          // 检查是否有连接失败（但不阻止保存）
-          const failedTests = Object.entries(testResults)
-            .filter(([_, result]) => !result.success)
-            .map(([key, result]) => `${key}: ${result.message}`);
-
-          // 保存配置（即使连接测试失败也保存）
-          const configData: APIConfigData = {};
-          if (input.deepseekKey) configData.deepseekKey = input.deepseekKey;
-          if (input.deepseekUrl) configData.deepseekUrl = input.deepseekUrl;
-          if (input.dashscopeKey) configData.dashscopeKey = input.dashscopeKey;
-          if (input.tushareToken) configData.tushareToken = input.tushareToken;
-          if (input.xuntouKey) configData.xuntouKey = input.xuntouKey;
-          if (input.akshareEnabled !== undefined) configData.akshareEnabled = input.akshareEnabled;
-          if (input.baostockEnabled !== undefined) configData.baostockEnabled = input.baostockEnabled;
-
-          await saveAPIConfig(ctx.user.id, configData);
-
-          if (failedTests.length > 0) {
-            return {
-              success: true,
-              message: `配置已保存，但部分连接测试失败: ${failedTests.join('; ')}`,
-              testResults,
-            };
-          }
+          // 保存配置
+          await saveAPIConfig(ctx.user.id, {
+            deepseekKey: input.deepseekKey,
+            deepseekUrl: input.deepseekUrl,
+            dashscopeKey: input.dashscopeKey,
+            tushareToken: input.tushareToken,
+            xuntouKey: input.xuntouKey,
+            akshareEnabled: input.akshareEnabled,
+            baostockEnabled: input.baostockEnabled,
+          });
 
           return {
             success: true,
             message: "配置已保存",
-            testResults,
           };
         } catch (error) {
           console.error("保存配置失败:", error);
           throw new Error(error instanceof Error ? error.message : "保存配置失败");
+        }
+      }),
+
+    // 测试 API 连接
+    testConnection: protectedProcedure
+      .input(z.object({
+        keyType: z.enum(['deepseek', 'dashscope', 'tushare', 'xuntou']),
+        keyValue: z.string(),
+        apiUrl: z.string().optional(),
+      }))
+      .mutation(async ({ input }) => {
+        try {
+          const result = await testAPIConnection(
+            input.keyType,
+            input.keyValue,
+            input.apiUrl
+          );
+          return result;
+        } catch (error) {
+          console.error("测试连接失败:", error);
+          return {
+            success: false,
+            message: error instanceof Error ? error.message : "测试连接失败",
+          };
         }
       }),
 
@@ -171,12 +167,7 @@ export const appRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         try {
-          // 简单的长度验证
-          if (input.keyValue.length < 20) {
-            throw new Error(`${input.keyType} API Key 长度不足`);
-          }
-
-          // 测试 API 连接
+          // 测试连接
           const testResult = await testAPIConnection(
             input.keyType,
             input.keyValue,
@@ -254,16 +245,17 @@ export const appRouter = router({
 
   // TradingAgents 分析相关的路由
   trading: router({
-    // 执行股票分析
+    // 执行多智能体股票分析
     analyzeStock: protectedProcedure
       .input(z.object({
         stockCode: z.string().min(1, "股票代码不能为空"),
         market: z.enum(["cn", "hk", "us"]),
         llmProvider: z.enum(["deepseek", "dashscope"]).optional(),
+        useMultiAgent: z.boolean().optional().default(true),
       }))
       .mutation(async ({ input, ctx }) => {
         try {
-          console.log(`[分析] 开始分析股票: ${input.stockCode}, 市场: ${input.market}`);
+          console.log(`[分析] 开始分析股票: ${input.stockCode}, 市场: ${input.market}, 多智能体: ${input.useMultiAgent}`);
           
           // 检查是否已配置 LLM
           const hasDeepseek = await hasAPIKey(ctx.user.id, 'deepseek');
@@ -289,6 +281,115 @@ export const appRouter = router({
           const news = await getStockNews(input.stockCode, input.market, 3);
           console.log(`[分析] 新闻数量: ${news.length}`);
 
+          // 确定使用的 LLM 提供商
+          const llmProvider = input.llmProvider || (hasDeepseek ? 'deepseek' : 'dashscope');
+
+          // 如果启用多智能体分析
+          if (input.useMultiAgent) {
+            console.log(`[分析] 启动多智能体分析系统...`);
+            
+            // 构建股票数据
+            const stockData: StockData = {
+              code: input.stockCode,
+              name: stockInfo.name,
+              price: stockInfo.currentPrice,
+              change: stockInfo.priceChange,
+              changePercent: stockInfo.priceChangePercent,
+              volume: stockInfo.volume,
+              marketCap: stockInfo.marketCap,
+              pe: stockInfo.peRatio,
+              pb: stockInfo.pbRatio,
+              news: news.map(n => ({
+                title: n.title,
+                source: n.source || '未知来源',
+                time: n.publishedAt ? n.publishedAt.toISOString() : new Date().toISOString(),
+              })),
+            };
+
+            // 执行多智能体分析
+            const { state, recommendation } = await multiAgentAnalyze(
+              input.stockCode,
+              input.market,
+              stockData,
+              llmProvider,
+              ctx.user.id,
+              {
+                onPhaseStart: (phase, s) => {
+                  console.log(`[多智能体] 开始阶段: ${phase}`);
+                },
+                onAgentStart: (agentName, s) => {
+                  console.log(`[多智能体] 智能体开始: ${agentName}`);
+                },
+                onAgentComplete: (agentName, output, s) => {
+                  console.log(`[多智能体] 智能体完成: ${agentName}, 输出长度: ${output.length}`);
+                },
+                onDebateRound: (round, bull, bear) => {
+                  console.log(`[多智能体] 辩论第 ${round} 轮完成`);
+                },
+              }
+            );
+
+            // 转换推荐结果为前端格式
+            const sentimentMap: Record<Sentiment, string> = {
+              [Sentiment.VERY_BULLISH]: 'bullish',
+              [Sentiment.BULLISH]: 'bullish',
+              [Sentiment.NEUTRAL]: 'neutral',
+              [Sentiment.BEARISH]: 'bearish',
+              [Sentiment.VERY_BEARISH]: 'bearish',
+            };
+
+            const recommendationMap: Record<Recommendation, string> = {
+              [Recommendation.STRONG_BUY]: 'buy',
+              [Recommendation.BUY]: 'buy',
+              [Recommendation.HOLD]: 'hold',
+              [Recommendation.SELL]: 'sell',
+              [Recommendation.STRONG_SELL]: 'sell',
+            };
+
+            const riskMap: Record<RiskLevel, string> = {
+              [RiskLevel.LOW]: 'low',
+              [RiskLevel.MEDIUM]: 'medium',
+              [RiskLevel.HIGH]: 'high',
+              [RiskLevel.VERY_HIGH]: 'high',
+            };
+
+            return {
+              success: true,
+              data: {
+                stockCode: input.stockCode,
+                stockName: stockInfo.name,
+                market: input.market,
+                currentPrice: stockInfo.currentPrice,
+                priceChange: stockInfo.priceChange,
+                priceChangePercent: stockInfo.priceChangePercent,
+                sentiment: sentimentMap[recommendation.sentiment] || 'neutral',
+                confidence: recommendation.confidence,
+                recommendation: recommendationMap[recommendation.recommendation] || 'hold',
+                riskLevel: riskMap[recommendation.riskLevel] || 'medium',
+                analysis: recommendation.summary,
+                keyPoints: recommendation.keyPoints,
+                llmProvider,
+                timestamp: new Date(),
+                // 多智能体分析详情
+                multiAgentDetails: {
+                  marketAnalysis: state.marketAnalysis,
+                  fundamentalsAnalysis: state.fundamentalsAnalysis,
+                  newsAnalysis: state.newsAnalysis,
+                  socialAnalysis: state.socialAnalysis,
+                  bullArguments: state.bullArguments,
+                  bearArguments: state.bearArguments,
+                  debateRounds: state.debateRounds,
+                  managerDecision: state.managerDecision,
+                  tradingPlan: state.tradingPlan,
+                  riskAssessment: state.riskAssessment,
+                },
+              },
+            };
+          }
+
+          // 简单模式：单一 LLM 分析
+          console.log(`[分析] 使用简单模式分析...`);
+          
           // 生成分析提示词
           const analysisPrompt = generateStockAnalysisPrompt(
             input.stockCode,
@@ -321,7 +422,7 @@ export const appRouter = router({
           const llmResponse = await callLLM(
             messages,
             ctx.user.id,
-            input.llmProvider as 'deepseek' | 'dashscope' | undefined
+            llmProvider as 'deepseek' | 'dashscope'
           );
 
           console.log(`[分析] LLM 响应:`, llmResponse.content.substring(0, 200));
@@ -398,17 +499,20 @@ export const appRouter = router({
         defaultLLM: "deepseek",
         defaultMarket: "cn",
         theme: "dark",
+        useMultiAgent: true,
       };
     }),
 
     // 更新用户设置
     updateSettings: protectedProcedure
       .input(z.object({
-        defaultLLM: z.string().optional(),
-        defaultMarket: z.string().optional(),
-        theme: z.string().optional(),
+        defaultLLM: z.enum(["deepseek", "dashscope"]).optional(),
+        defaultMarket: z.enum(["cn", "hk", "us"]).optional(),
+        theme: z.enum(["light", "dark"]).optional(),
+        useMultiAgent: z.boolean().optional(),
       }))
       .mutation(async ({ input, ctx }) => {
+        // TODO: 保存到数据库
         return {
           success: true,
           message: "设置已更新",

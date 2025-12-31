@@ -92,9 +92,7 @@ export default function APIConfig({ onBack }: APIConfigProps = {}) {
           [section]: true,
         }));
 
-        if (result.testResults) {
-          setTestResults(result.testResults);
-        }
+        // testResults 已移除，使用单独的测试连接功能
 
         toast.success(`${section} 配置已保存`);
 

@@ -44,3 +44,30 @@
 - [x] LLM 调用单元测试
 - [x] 讯投研数据获取测试
 - [x] 端到端分析流程测试
+
+## 多智能体系统集成
+
+- [x] 设计多智能体系统架构
+- [x] 实现智能体基础类和接口
+- [x] 实现市场分析师智能体 (Market Analyst)
+- [x] 实现社交媒体分析师智能体 (Social Media Analyst)
+- [x] 实现新闻分析师智能体 (News Analyst)
+- [x] 实现基本面分析师智能体 (Fundamentals Analyst)
+- [x] 实现多头研究员智能体 (Bull Researcher)
+- [x] 实现空头研究员智能体 (Bear Researcher)
+- [x] 实现研究经理智能体 (Research Manager)
+- [x] 实现交易员智能体 (Trader)
+- [x] 实现风控智能体 (Risk Manager)
+- [x] 实现 LangGraph 工作流
+- [x] 实现辩论机制
+- [x] 更新后端 API 集成多智能体系统
+- [x] 更新前端展示多智能体分析过程
+- [x] 完整测试多智能体分析流程
+
+## SSE 实时进度系统
+
+- [x] 实现 SSE 服务器端点
+- [x] 实现前端 SSE 客户端 hook
+- [x] 实时显示智能体分析进度
+- [x] 实时显示辩论轮次
+- [x] 解决前端超时问题
