@@ -169,7 +169,7 @@ export function createSSERouter(): Router {
         console.log('[SSE 分析] >>> 启用多智能体分析模式 <<<');
         sendProgress('正在启动多智能体分析系统...', 20);
         
-        // 构建股票数据
+        // 构建股票数据（包含元信息）
         const stockData: StockData = {
           code: stockCode,
           name: stockInfo.name,
@@ -180,11 +180,15 @@ export function createSSERouter(): Router {
           marketCap: stockInfo.marketCap,
           pe: stockInfo.peRatio,
           pb: stockInfo.pbRatio,
+          high52w: stockInfo.high52w,
+          low52w: stockInfo.low52w,
           news: news.map(n => ({
             title: n.title,
             source: n.source || '未知来源',
             time: n.publishedAt ? n.publishedAt.toISOString() : new Date().toISOString(),
           })),
+          // 传递数据元信息
+          metadata: stockInfo.metadata,
         };
 
         // 定义进度映射

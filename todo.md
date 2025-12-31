@@ -199,3 +199,20 @@
 - [x] 检查服务器日志确认实际调用情况
 - [x] 修复 callLLM 函数未正确处理游客模式的问题
 - [x] 移除模拟结果回退逻辑，确保错误正确抛出
+
+
+## 数据时效性和真实性判断功能
+
+- [x] 更新 StockData 类型，添加 DataMetadata 元信息字段
+- [x] 更新 stock-data.ts，填充数据来源、时效性、质量等元信息
+- [x] 添加 validateStockData 数据验证函数
+- [x] 更新市场分析师 Prompt，明确数据时效性限制
+- [x] 更新新闻分析师 Prompt，明确无实时新闻数据的限制
+- [x] 更新社交媒体分析师 Prompt，明确无实时社交数据的限制
+- [x] 更新基本面分析师 Prompt，明确财务数据限制
+- [x] 更新 formatStockData 函数，包含元信息和验证结果
+- [x] 更新 SSE 分析模块，传递数据元信息
+- [x] 添加 isMarketOpen 市场开盘状态检测
+- [x] 添加 calculateDataQuality 数据质量计算函数
+- [x] 模拟数据明确标记警告信息
+- [x] 新闻数据添加模拟标记

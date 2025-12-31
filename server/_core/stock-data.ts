@@ -1,5 +1,12 @@
 import { getAPIConfig } from '../db-api-config';
 import { callDataApi } from './dataApi';
+import { 
+  DataSource, 
+  DataQuality, 
+  DataMetadata, 
+  createDataMetadata,
+  calculateDataQuality
+} from './agents/types';
 
 export interface StockInfo {
   code: string;
@@ -11,7 +18,11 @@ export interface StockInfo {
   marketCap?: number;
   peRatio?: number;
   pbRatio?: number;
+  high52w?: number;
+  low52w?: number;
   timestamp: Date;
+  // 新增：数据元信息
+  metadata?: DataMetadata;
 }
 
 export interface StockNews {
@@ -19,6 +30,46 @@ export interface StockNews {
   source: string;
   publishedAt: Date;
   url?: string;
+}
+
+/**
+ * 检查市场是否开盘
+ */
+function isMarketOpen(market: 'cn' | 'hk' | 'us'): boolean {
+  const now = new Date();
+  const hour = now.getUTCHours();
+  const minute = now.getUTCMinutes();
+  const day = now.getUTCDay();
+  
+  // 周末不开盘
+  if (day === 0 || day === 6) {
+    return false;
+  }
+  
+  // 转换为当地时间（简化处理）
+  switch (market) {
+    case 'cn':
+      // A股：北京时间 9:30-11:30, 13:00-15:00 (UTC+8)
+      const cnHour = (hour + 8) % 24;
+      const cnMinute = minute;
+      const cnTime = cnHour * 60 + cnMinute;
+      return (cnTime >= 570 && cnTime <= 690) || (cnTime >= 780 && cnTime <= 900);
+    case 'hk':
+      // 港股：香港时间 9:30-12:00, 13:00-16:00 (UTC+8)
+      const hkHour = (hour + 8) % 24;
+      const hkMinute = minute;
+      const hkTime = hkHour * 60 + hkMinute;
+      return (hkTime >= 570 && hkTime <= 720) || (hkTime >= 780 && hkTime <= 960);
+    case 'us':
+      // 美股：纽约时间 9:30-16:00 (UTC-5 或 UTC-4 夏令时)
+      // 简化处理，使用 UTC-5
+      const usHour = (hour - 5 + 24) % 24;
+      const usMinute = minute;
+      const usTime = usHour * 60 + usMinute;
+      return usTime >= 570 && usTime <= 960;
+    default:
+      return false;
+  }
 }
 
 /**
@@ -71,6 +122,29 @@ export async function getStockInfoFromXuntou(
 
     if (data.code === 0 && data.data) {
       const stockData = data.data;
+      const marketOpen = isMarketOpen(market);
+      
+      // 创建元信息
+      const metadata = createDataMetadata(DataSource.XUNTOU, true, marketOpen);
+      metadata.warnings = [];
+      metadata.missingFields = [];
+      
+      // 检查缺失字段
+      if (!stockData.pe) metadata.missingFields.push('市盈率');
+      if (!stockData.pb) metadata.missingFields.push('市净率');
+      if (!stockData.total_mv) metadata.missingFields.push('总市值');
+      
+      // 计算质量
+      metadata.quality = calculateDataQuality({ 
+        code: stockCode, 
+        name: stockData.name || stockCode,
+        price: parseFloat(stockData.price) || 0,
+        change: parseFloat(stockData.change) || 0,
+        changePercent: parseFloat(stockData.pct_chg) || 0,
+        volume: parseInt(stockData.volume) || 0,
+        metadata 
+      });
+      
       return {
         code: stockCode,
         name: stockData.name || stockCode,
@@ -82,6 +156,7 @@ export async function getStockInfoFromXuntou(
         peRatio: parseFloat(stockData.pe) || undefined,
         pbRatio: parseFloat(stockData.pb) || undefined,
         timestamp: new Date(),
+        metadata,
       };
     }
 
@@ -147,6 +222,34 @@ export async function getStockInfoFromYahooAPI(
       const priceChange = currentPrice - previousClose;
       const priceChangePercent = previousClose > 0 ? (priceChange / previousClose) * 100 : 0;
 
+      const marketOpen = isMarketOpen(market);
+      
+      // 创建元信息
+      const metadata = createDataMetadata(DataSource.YAHOO, false, marketOpen);
+      metadata.warnings = [];
+      metadata.missingFields = [];
+      
+      // Yahoo Finance 数据通常有 15 分钟延迟
+      metadata.warnings.push('Yahoo Finance 数据可能有 15 分钟延迟');
+      metadata.isRealtime = false;
+      
+      // 检查缺失字段
+      metadata.missingFields.push('市盈率'); // YahooFinance chart API 不返回 PE
+      metadata.missingFields.push('市净率');
+      if (!meta.fiftyTwoWeekHigh) metadata.missingFields.push('52周最高');
+      if (!meta.fiftyTwoWeekLow) metadata.missingFields.push('52周最低');
+      
+      // 计算质量
+      metadata.quality = calculateDataQuality({ 
+        code: stockCode, 
+        name: meta.longName || meta.shortName || stockCode,
+        price: currentPrice,
+        change: priceChange,
+        changePercent: priceChangePercent,
+        volume: meta.regularMarketVolume || 0,
+        metadata 
+      });
+
       return {
         code: stockCode,
         name: meta.longName || meta.shortName || stockCode,
@@ -157,7 +260,10 @@ export async function getStockInfoFromYahooAPI(
         marketCap: meta.marketCap || undefined,
         peRatio: undefined, // YahooFinance chart API 不返回 PE
         pbRatio: undefined,
+        high52w: meta.fiftyTwoWeekHigh || undefined,
+        low52w: meta.fiftyTwoWeekLow || undefined,
         timestamp: new Date(),
+        metadata,
       };
     }
 
@@ -226,6 +332,15 @@ export async function getStockInfoFromTushare(
     const priceChange = parseFloat(latestData[fieldMap['change']]) || 0;
     const priceChangePercent = parseFloat(latestData[fieldMap['pct_chg']]) || 0;
 
+    const marketOpen = isMarketOpen('cn');
+    
+    // 创建元信息 - Tushare 是日级别数据，不是实时的
+    const metadata = createDataMetadata(DataSource.UNKNOWN, false, marketOpen);
+    metadata.source = DataSource.UNKNOWN; // Tushare 暂时标记为 UNKNOWN
+    metadata.warnings = ['Tushare 提供的是日级别数据，非实时行情'];
+    metadata.missingFields = ['市盈率', '市净率', '总市值'];
+    metadata.quality = DataQuality.MEDIUM;
+
     return {
       code: stockCode,
       name: normalizedCode,
@@ -234,6 +349,7 @@ export async function getStockInfoFromTushare(
       priceChangePercent,
       volume: parseInt(latestData[fieldMap['vol']]) || 0,
       timestamp: new Date(),
+      metadata,
     };
   } catch (error) {
     console.error('[Tushare] 获取数据失败:', error);
@@ -316,6 +432,16 @@ function getMockStockInfo(stockCode: string, market: 'cn' | 'hk' | 'us'): StockI
     '09988.HK': '阿里巴巴',
   };
   
+  // 创建模拟数据的元信息
+  const metadata = createDataMetadata(DataSource.MOCK, false, false);
+  metadata.warnings = [
+    '⚠️ 当前使用模拟数据，非真实市场数据',
+    '⚠️ 所有数据源均不可用，分析结果仅供参考',
+    '⚠️ 请配置有效的数据源 API 以获取真实数据'
+  ];
+  metadata.missingFields = ['实时价格', '真实成交量', '财务数据'];
+  metadata.quality = DataQuality.LOW;
+  
   return {
     code: stockCode,
     name: stockNames[stockCode.toUpperCase()] || `${stockCode}`,
@@ -327,18 +453,20 @@ function getMockStockInfo(stockCode: string, market: 'cn' | 'hk' | 'us'): StockI
     peRatio: parseFloat(((hash % 30) + 10).toFixed(2)),
     pbRatio: parseFloat(((hash % 5) + 1).toFixed(2)),
     timestamp: new Date(),
+    metadata,
   };
 }
 
 /**
  * 获取股票新闻
+ * 注意：当前返回模拟新闻，实际应用中应集成真实新闻 API
  */
 export async function getStockNews(
   stockCode: string,
   market: 'cn' | 'hk' | 'us',
   limit: number = 5
 ): Promise<StockNews[]> {
-  // 返回模拟新闻
+  // 返回模拟新闻，并标记为模拟数据
   const stockNames: Record<string, string> = {
     '000001.SZ': '平安银行',
     '600519.SH': '贵州茅台',
@@ -349,20 +477,23 @@ export async function getStockNews(
   
   const name = stockNames[stockCode.toUpperCase()] || stockCode;
 
+  // 注意：这些是模拟新闻，实际应用中应该调用真实的新闻 API
+  console.warn('[股票新闻] 当前返回模拟新闻数据，非实时新闻');
+  
   return [
     {
-      title: `${name}发布最新季度财报，业绩超预期`,
-      source: '财经新闻',
+      title: `[模拟] ${name}发布最新季度财报，业绩超预期`,
+      source: '模拟新闻',
       publishedAt: new Date(Date.now() - 1000 * 60 * 60 * 24),
     },
     {
-      title: `${name}所在行业政策利好，市场看涨`,
-      source: '政策资讯',
+      title: `[模拟] ${name}所在行业政策利好，市场看涨`,
+      source: '模拟新闻',
       publishedAt: new Date(Date.now() - 1000 * 60 * 60 * 48),
     },
     {
-      title: `机构分析师上调${name}目标价`,
-      source: '研究报告',
+      title: `[模拟] 机构分析师上调${name}目标价`,
+      source: '模拟新闻',
       publishedAt: new Date(Date.now() - 1000 * 60 * 60 * 72),
     },
   ].slice(0, limit);
@@ -408,4 +539,36 @@ function getDateString(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}${month}${day}`;
+}
+
+/**
+ * 格式化数据来源名称
+ */
+export function formatDataSourceName(source: DataSource): string {
+  switch (source) {
+    case DataSource.XUNTOU:
+      return '讯投研';
+    case DataSource.YAHOO:
+      return 'Yahoo Finance';
+    case DataSource.MOCK:
+      return '模拟数据';
+    default:
+      return '未知来源';
+  }
+}
+
+/**
+ * 格式化数据质量等级
+ */
+export function formatDataQuality(quality: DataQuality): string {
+  switch (quality) {
+    case DataQuality.HIGH:
+      return '高';
+    case DataQuality.MEDIUM:
+      return '中';
+    case DataQuality.LOW:
+      return '低';
+    default:
+      return '未知';
+  }
 }
