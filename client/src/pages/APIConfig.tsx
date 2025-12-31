@@ -20,6 +20,9 @@ export default function APIConfig() {
     deepseekUrl: 'https://api.deepseek.com',
     dashscopeKey: '',
     tushareToken: '',
+    xuntouKey: '',
+    xuntouEnabled: false,
+    xuntouPriority: 1,
     akshareEnabled: true,
     baostockEnabled: true,
   });
@@ -108,7 +111,7 @@ export default function APIConfig() {
     }
   };
 
-  const handleDeleteKey = async (keyType: 'deepseek' | 'dashscope' | 'tushare') => {
+  const handleDeleteKey = async (keyType: 'deepseek' | 'dashscope' | 'tushare' | 'xuntou') => {
     try {
       await deleteKeyMutation.mutateAsync({ keyType });
       
@@ -122,6 +125,9 @@ export default function APIConfig() {
           break;
         case 'tushare':
           setFormData(prev => ({ ...prev, tushareToken: '' }));
+          break;
+        case 'xuntou':
+          setFormData(prev => ({ ...prev, xuntouKey: '' }));
           break;
       }
 
@@ -155,6 +161,7 @@ export default function APIConfig() {
   const isDeepseekConfigured = formData.deepseekKey.length > 0;
   const isDashscopeConfigured = formData.dashscopeKey.length > 0;
   const isTushareConfigured = formData.tushareToken.length > 0;
+  const isXuntouConfigured = formData.xuntouKey.length > 0;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary py-12">
@@ -471,6 +478,97 @@ export default function APIConfig() {
               </div>
             </Card>
 
+            {/* 讯投研配置 */}
+            <Card className="p-8">
+              <div className="flex items-start justify-between mb-6">
+                <div>
+                  <h2 className="text-2xl font-bold text-foreground">讯投研</h2>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    专业的行情数据源，支持 A 股、港股、美股（优先数据源）
+                  </p>
+                </div>
+                {isXuntouConfigured && (
+                  <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20">
+                    <Check className="w-4 h-4 text-green-600" />
+                    <span className="text-sm text-green-600">已配置</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="text-sm font-medium text-foreground mb-2 block">
+                    API Key
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      type={showKeys['xuntou'] ? 'text' : 'password'}
+                      placeholder="输入您的讯投研 API Key"
+                      value={formData.xuntouKey}
+                      onChange={(e) => handleInputChange('xuntouKey', e.target.value)}
+                      disabled={isSaving}
+                      className="flex-1"
+                    />
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      onClick={() => toggleShowKey('xuntou')}
+                      disabled={!formData.xuntouKey}
+                    >
+                      {showKeys['xuntou'] ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </Button>
+                    {isXuntouConfigured && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => handleDeleteKey('xuntou')}
+                        disabled={isSaving}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    从 <a href="https://dict.thinktrader.net/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">讯投研官网</a> 获取
+                  </p>
+                </div>
+
+                {testResults.xuntou && (
+                  <Alert className={testResults.xuntou.success ? 'border-green-500/20 bg-green-500/5' : 'border-red-500/20 bg-red-500/5'}>
+                    <AlertCircle className={`h-4 w-4 ${testResults.xuntou.success ? 'text-green-600' : 'text-red-600'}`} />
+                    <AlertDescription className={testResults.xuntou.success ? 'text-green-600' : 'text-red-600'}>
+                      {testResults.xuntou.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                <Button
+                  onClick={() => handleSave('xuntou')}
+                  disabled={!formData.xuntouKey || isSaving}
+                  className="w-full"
+                >
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      保存中...
+                    </>
+                  ) : savedKeys['xuntou'] ? (
+                    <>
+                      <Check className="w-4 h-4 mr-2" />
+                      已保存
+                    </>
+                  ) : (
+                    '保存配置'
+                  )}
+                </Button>
+              </div>
+            </Card>
+
             {/* 其他数据源 */}
             <Card className="p-8">
               <h2 className="text-2xl font-bold text-foreground mb-6">其他数据源</h2>
@@ -521,14 +619,14 @@ export default function APIConfig() {
             <Alert>
               <AlertCircle className="h-4 h-4" />
               <AlertDescription>
-                <strong>说明：</strong>AkShare、BaoStock 和 YFinance 无需配置，系统已内置支持。只需配置 Tushare 即可获得完整的 A 股数据。
+                <strong>说明：</strong>讯投研是优先数据源，配置后将优先使用其行情数据。AkShare、BaoStock 和 YFinance 无需配置，系统已内置支持。
               </AlertDescription>
             </Alert>
           </TabsContent>
         </Tabs>
 
         {/* 配置完成提示 */}
-        {isDeepseekConfigured && isTushareConfigured && (
+        {isDeepseekConfigured && (isTushareConfigured || isXuntouConfigured) && (
           <Card className="mt-8 p-6 bg-gradient-to-r from-green-500/10 to-emerald-500/10 border-green-500/20">
             <div className="flex items-center gap-3">
               <Check className="w-6 h-6 text-green-600" />

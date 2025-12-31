@@ -8,6 +8,9 @@ export interface APIConfigData {
   deepseekUrl?: string;
   dashscopeKey?: string;
   tushareToken?: string;
+  xuntouKey?: string;
+  xuntouEnabled?: boolean;
+  xuntouPriority?: number;
   akshareEnabled?: boolean;
   baostockEnabled?: boolean;
 }
@@ -19,6 +22,9 @@ export interface APIConfigResponse {
   deepseekUrl?: string;
   dashscopeKey?: string;
   tushareToken?: string;
+  xuntouKey?: string;
+  xuntouEnabled: boolean;
+  xuntouPriority: number;
   akshareEnabled: boolean;
   baostockEnabled: boolean;
   createdAt?: Date;
@@ -52,6 +58,8 @@ export async function getAPIConfig(userId: number): Promise<APIConfigResponse | 
     const decrypted: APIConfigResponse = {
       id: config.id,
       userId: config.userId,
+      xuntouEnabled: config.xuntouEnabled === 1,
+      xuntouPriority: config.xuntouPriority || 1,
       akshareEnabled: config.akshareEnabled === 1,
       baostockEnabled: config.baostockEnabled === 1,
       createdAt: config.createdAt,
@@ -83,6 +91,14 @@ export async function getAPIConfig(userId: number): Promise<APIConfigResponse | 
         decrypted.tushareToken = decryptData(config.tushareToken);
       } catch (error) {
         console.error('解密 Tushare Token 失败:', error);
+      }
+    }
+
+    if (config.xuntouKey) {
+      try {
+        decrypted.xuntouKey = decryptData(config.xuntouKey);
+      } catch (error) {
+        console.error('解密 Xuntou Key 失败:', error);
       }
     }
 
@@ -133,6 +149,18 @@ export async function saveAPIConfig(userId: number, config: APIConfigData): Prom
       encryptedData.tushareToken = encryptData(config.tushareToken);
     }
 
+    if (config.xuntouKey) {
+      encryptedData.xuntouKey = encryptData(config.xuntouKey);
+    }
+
+    if (config.xuntouEnabled !== undefined) {
+      encryptedData.xuntouEnabled = config.xuntouEnabled ? 1 : 0;
+    }
+
+    if (config.xuntouPriority !== undefined) {
+      encryptedData.xuntouPriority = config.xuntouPriority;
+    }
+
     if (config.akshareEnabled !== undefined) {
       encryptedData.akshareEnabled = config.akshareEnabled ? 1 : 0;
     }
@@ -161,6 +189,8 @@ export async function saveAPIConfig(userId: number, config: APIConfigData): Prom
     // 返回保存后的配置（不包含敏感信息）
     return {
       userId,
+      xuntouEnabled: config.xuntouEnabled !== false,
+      xuntouPriority: config.xuntouPriority || 1,
       akshareEnabled: config.akshareEnabled !== false,
       baostockEnabled: config.baostockEnabled !== false,
       deepseekUrl: config.deepseekUrl || 'https://api.deepseek.com',
@@ -176,7 +206,7 @@ export async function saveAPIConfig(userId: number, config: APIConfigData): Prom
  */
 export async function updateAPIKey(
   userId: number,
-  keyType: 'deepseek' | 'dashscope' | 'tushare',
+  keyType: 'deepseek' | 'dashscope' | 'tushare' | 'xuntou',
   keyValue: string
 ): Promise<void> {
   try {
@@ -199,6 +229,9 @@ export async function updateAPIKey(
       case 'tushare':
         updateData.tushareToken = encryptData(keyValue);
         break;
+      case 'xuntou':
+        updateData.xuntouKey = encryptData(keyValue);
+        break;
     }
 
     await db
@@ -216,7 +249,7 @@ export async function updateAPIKey(
  */
 export async function deleteAPIKey(
   userId: number,
-  keyType: 'deepseek' | 'dashscope' | 'tushare'
+  keyType: 'deepseek' | 'dashscope' | 'tushare' | 'xuntou'
 ): Promise<void> {
   try {
     const db = await getDb();
@@ -237,6 +270,9 @@ export async function deleteAPIKey(
         break;
       case 'tushare':
         updateData.tushareToken = null;
+        break;
+      case 'xuntou':
+        updateData.xuntouKey = null;
         break;
     }
 
@@ -267,6 +303,7 @@ export async function deleteAllAPIConfigs(userId: number): Promise<void> {
         deepseekKey: null,
         dashscopeKey: null,
         tushareToken: null,
+        xuntouKey: null,
         updatedAt: new Date(),
       })
       .where(eq(apiConfigs.userId, userId));
@@ -279,7 +316,7 @@ export async function deleteAllAPIConfigs(userId: number): Promise<void> {
 /**
  * 检查用户是否已配置特定的 API
  */
-export async function hasAPIKey(userId: number, keyType: 'deepseek' | 'dashscope' | 'tushare'): Promise<boolean> {
+export async function hasAPIKey(userId: number, keyType: 'deepseek' | 'dashscope' | 'tushare' | 'xuntou'): Promise<boolean> {
   try {
     const config = await getAPIConfig(userId);
     if (!config) {
@@ -293,6 +330,8 @@ export async function hasAPIKey(userId: number, keyType: 'deepseek' | 'dashscope
         return !!config.dashscopeKey;
       case 'tushare':
         return !!config.tushareToken;
+      case 'xuntou':
+        return !!config.xuntouKey;
       default:
         return false;
     }

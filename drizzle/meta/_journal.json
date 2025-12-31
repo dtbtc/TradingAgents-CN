@@ -15,6 +15,13 @@
       "when": 1767188599450,
       "tag": "0001_mysterious_lake",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1767189641838,
+      "tag": "0002_sloppy_zeigeist",
+      "breakpoints": true
     }
   ]
 }

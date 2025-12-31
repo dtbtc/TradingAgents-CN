@@ -195,7 +195,7 @@ export const appRouter = router({
     // 删除单个 API 密钥
     deleteKey: protectedProcedure
       .input(z.object({
-        keyType: z.enum(['deepseek', 'dashscope', 'tushare']),
+        keyType: z.enum(['deepseek', 'dashscope', 'tushare', 'xuntou']),
       }))
       .mutation(async ({ input, ctx }) => {
         try {
@@ -229,7 +229,7 @@ export const appRouter = router({
     // 检查是否已配置特定 API
     hasKey: protectedProcedure
       .input(z.object({
-        keyType: z.enum(['deepseek', 'dashscope', 'tushare']),
+        keyType: z.enum(['deepseek', 'dashscope', 'tushare', 'xuntou']),
       }))
       .query(async ({ input, ctx }) => {
         try {
