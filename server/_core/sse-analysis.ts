@@ -254,7 +254,10 @@ export function createSSERouter(): Router {
                 data: { agentName, englishName: agentNames[agentName] || agentName },
                 timestamp: Date.now(),
               });
-              sendProgress(`${agentName} 正在分析...`);
+              // 研究员分析需要更长时间，添加提示
+              const isResearcher = agentName.includes('研究员');
+              const timeHint = isResearcher ? '（需要综合分析，请稍候...）' : '';
+              sendProgress(`${agentName} 正在分析...${timeHint}`);
             },
             onAgentComplete: (agentName, output, s) => {
               sendEvent({

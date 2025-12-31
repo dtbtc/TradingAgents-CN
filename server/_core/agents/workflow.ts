@@ -72,7 +72,7 @@ export class TradingWorkflow {
     this.options = {
       maxDebateRounds: options.maxDebateRounds ?? 2,
       enableParallelAnalysis: options.enableParallelAnalysis ?? true,
-      timeoutMs: options.timeoutMs ?? 180000, // 增加到 3 分钟
+      timeoutMs: options.timeoutMs ?? 300000, // 增加到 5 分钟，确保研究员分析有足够时间
       callbacks: options.callbacks ?? {},
       agentIntervalMs: options.agentIntervalMs ?? DEFAULT_AGENT_INTERVAL_MS,
     };

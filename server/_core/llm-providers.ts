@@ -127,7 +127,7 @@ async function fetchWithRetry(
       
       const response = await fetch(url, {
         ...options,
-        signal: AbortSignal.timeout(60000), // 60 秒超时
+        signal: AbortSignal.timeout(90000), // 90 秒超时（研究员分析需要更长时间）
       });
       
       // 检查是否需要重试（429 或 5xx 错误）
@@ -206,7 +206,7 @@ export async function callDeepSeek(
         model,
         messages,
         temperature: 0.7,
-        max_tokens: 2000,
+        max_tokens: 3000, // 增加 token 限制，确保完整分析
       }),
     });
 
@@ -266,7 +266,7 @@ export async function callDashScope(
         })),
         parameters: {
           temperature: 0.7,
-          max_tokens: 2000,
+          max_tokens: 3000, // 增加 token 限制，确保完整分析
         },
       }),
     });
