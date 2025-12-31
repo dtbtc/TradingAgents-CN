@@ -1,16 +1,20 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useAuth } from '@/_core/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Eye, EyeOff, Check, AlertCircle, ExternalLink } from 'lucide-react';
+import { Eye, EyeOff, Check, AlertCircle, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
 import { toast } from 'sonner';
 
 export default function APIConfig() {
+  const { user, isAuthenticated } = useAuth();
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [formData, setFormData] = useState({
     deepseekKey: '',
     deepseekUrl: 'https://api.deepseek.com',
@@ -21,6 +25,33 @@ export default function APIConfig() {
   });
 
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+  const [testResults, setTestResults] = useState<Record<string, any>>({});
+
+  // 获取配置
+  const getConfigMutation = trpc.apiConfig.getConfig.useQuery();
+  const saveConfigMutation = trpc.apiConfig.saveConfig.useMutation();
+  const updateKeyMutation = trpc.apiConfig.updateKey.useMutation();
+  const deleteKeyMutation = trpc.apiConfig.deleteKey.useMutation();
+
+  // 初始化加载配置
+  useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        if (getConfigMutation.data?.data) {
+          setFormData(prev => ({
+            ...prev,
+            ...getConfigMutation.data.data,
+          }));
+        }
+      } catch (error) {
+        console.error('加载配置失败:', error);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    loadConfig();
+  }, [getConfigMutation.data]);
 
   const toggleShowKey = (key: string) => {
     setShowKeys(prev => ({
@@ -29,7 +60,7 @@ export default function APIConfig() {
     }));
   };
 
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (field: string, value: string | boolean) => {
     setFormData(prev => ({
       ...prev,
       [field]: value,
@@ -39,30 +70,87 @@ export default function APIConfig() {
   const handleSave = async (section: string) => {
     setIsSaving(true);
     try {
-      // 这里调用后端 API 保存配置
-      // 模拟保存
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      setSavedKeys(prev => ({
-        ...prev,
-        [section]: true,
-      }));
+      const result = await saveConfigMutation.mutateAsync({
+        deepseekKey: formData.deepseekKey || undefined,
+        deepseekUrl: formData.deepseekUrl,
+        dashscopeKey: formData.dashscopeKey || undefined,
+        tushareToken: formData.tushareToken || undefined,
+        akshareEnabled: formData.akshareEnabled,
+        baostockEnabled: formData.baostockEnabled,
+      });
 
-      toast.success(`${section} 配置已保存`);
-
-      // 3 秒后清除成功标记
-      setTimeout(() => {
+      if (result.success) {
         setSavedKeys(prev => ({
           ...prev,
-          [section]: false,
+          [section]: true,
         }));
-      }, 3000);
+
+        if (result.testResults) {
+          setTestResults(result.testResults);
+        }
+
+        toast.success(`${section} 配置已保存`);
+
+        // 3 秒后清除成功标记
+        setTimeout(() => {
+          setSavedKeys(prev => ({
+            ...prev,
+            [section]: false,
+          }));
+        }, 3000);
+      } else {
+        toast.error(result.message || '保存失败');
+      }
     } catch (error) {
-      toast.error('保存失败，请重试');
+      toast.error(error instanceof Error ? error.message : '保存失败，请重试');
     } finally {
       setIsSaving(false);
     }
   };
+
+  const handleDeleteKey = async (keyType: 'deepseek' | 'dashscope' | 'tushare') => {
+    try {
+      await deleteKeyMutation.mutateAsync({ keyType });
+      
+      // 清空对应的输入框
+      switch (keyType) {
+        case 'deepseek':
+          setFormData(prev => ({ ...prev, deepseekKey: '' }));
+          break;
+        case 'dashscope':
+          setFormData(prev => ({ ...prev, dashscopeKey: '' }));
+          break;
+        case 'tushare':
+          setFormData(prev => ({ ...prev, tushareToken: '' }));
+          break;
+      }
+
+      toast.success(`${keyType} 密钥已删除`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '删除失败');
+    }
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Card className="p-8">
+          <p className="text-muted-foreground">请先登录</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          <p className="text-muted-foreground">加载配置中...</p>
+        </div>
+      </div>
+    );
+  }
 
   const isDeepseekConfigured = formData.deepseekKey.length > 0;
   const isDashscopeConfigured = formData.dashscopeKey.length > 0;
@@ -114,12 +202,14 @@ export default function APIConfig() {
                       placeholder="sk-xxxxxxxxxxxxx"
                       value={formData.deepseekKey}
                       onChange={(e) => handleInputChange('deepseekKey', e.target.value)}
+                      disabled={isSaving}
                       className="flex-1"
                     />
                     <Button
                       variant="outline"
                       size="icon"
                       onClick={() => toggleShowKey('deepseek')}
+                      disabled={!formData.deepseekKey}
                     >
                       {showKeys['deepseek'] ? (
                         <EyeOff className="w-4 h-4" />
@@ -127,6 +217,17 @@ export default function APIConfig() {
                         <Eye className="w-4 h-4" />
                       )}
                     </Button>
+                    {isDeepseekConfigured && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => handleDeleteKey('deepseek')}
+                        disabled={isSaving}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-2">
                     从 <a href="https://www.deepseek.com/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">DeepSeek 官网</a> 获取
@@ -142,15 +243,37 @@ export default function APIConfig() {
                     placeholder="https://api.deepseek.com"
                     value={formData.deepseekUrl}
                     onChange={(e) => handleInputChange('deepseekUrl', e.target.value)}
+                    disabled={isSaving}
                   />
                 </div>
 
+                {testResults.deepseek && (
+                  <Alert className={testResults.deepseek.success ? 'border-green-500/20 bg-green-500/5' : 'border-red-500/20 bg-red-500/5'}>
+                    <AlertCircle className={`h-4 w-4 ${testResults.deepseek.success ? 'text-green-600' : 'text-red-600'}`} />
+                    <AlertDescription className={testResults.deepseek.success ? 'text-green-600' : 'text-red-600'}>
+                      {testResults.deepseek.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
                 <Button
                   onClick={() => handleSave('deepseek')}
-                  disabled={!isDeepseekConfigured || isSaving}
+                  disabled={!formData.deepseekKey || isSaving}
                   className="w-full"
                 >
-                  {savedKeys['deepseek'] ? '✓ 已保存' : '保存配置'}
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      保存中...
+                    </>
+                  ) : savedKeys['deepseek'] ? (
+                    <>
+                      <Check className="w-4 h-4 mr-2" />
+                      已保存
+                    </>
+                  ) : (
+                    '保存配置'
+                  )}
                 </Button>
               </div>
             </Card>
@@ -183,12 +306,14 @@ export default function APIConfig() {
                       placeholder="sk-xxxxxxxxxxxxx"
                       value={formData.dashscopeKey}
                       onChange={(e) => handleInputChange('dashscopeKey', e.target.value)}
+                      disabled={isSaving}
                       className="flex-1"
                     />
                     <Button
                       variant="outline"
                       size="icon"
                       onClick={() => toggleShowKey('dashscope')}
+                      disabled={!formData.dashscopeKey}
                     >
                       {showKeys['dashscope'] ? (
                         <EyeOff className="w-4 h-4" />
@@ -196,18 +321,50 @@ export default function APIConfig() {
                         <Eye className="w-4 h-4" />
                       )}
                     </Button>
+                    {isDashscopeConfigured && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => handleDeleteKey('dashscope')}
+                        disabled={isSaving}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-2">
                     从 <a href="https://dashscope.aliyun.com/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">DashScope 官网</a> 获取
                   </p>
                 </div>
 
+                {testResults.dashscope && (
+                  <Alert className={testResults.dashscope.success ? 'border-green-500/20 bg-green-500/5' : 'border-red-500/20 bg-red-500/5'}>
+                    <AlertCircle className={`h-4 w-4 ${testResults.dashscope.success ? 'text-green-600' : 'text-red-600'}`} />
+                    <AlertDescription className={testResults.dashscope.success ? 'text-green-600' : 'text-red-600'}>
+                      {testResults.dashscope.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
                 <Button
                   onClick={() => handleSave('dashscope')}
-                  disabled={!isDashscopeConfigured || isSaving}
+                  disabled={!formData.dashscopeKey || isSaving}
                   className="w-full"
                 >
-                  {savedKeys['dashscope'] ? '✓ 已保存' : '保存配置'}
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      保存中...
+                    </>
+                  ) : savedKeys['dashscope'] ? (
+                    <>
+                      <Check className="w-4 h-4 mr-2" />
+                      已保存
+                    </>
+                  ) : (
+                    '保存配置'
+                  )}
                 </Button>
               </div>
             </Card>
@@ -251,12 +408,14 @@ export default function APIConfig() {
                       placeholder="输入您的 Tushare Token"
                       value={formData.tushareToken}
                       onChange={(e) => handleInputChange('tushareToken', e.target.value)}
+                      disabled={isSaving}
                       className="flex-1"
                     />
                     <Button
                       variant="outline"
                       size="icon"
                       onClick={() => toggleShowKey('tushare')}
+                      disabled={!formData.tushareToken}
                     >
                       {showKeys['tushare'] ? (
                         <EyeOff className="w-4 h-4" />
@@ -264,18 +423,50 @@ export default function APIConfig() {
                         <Eye className="w-4 h-4" />
                       )}
                     </Button>
+                    {isTushareConfigured && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => handleDeleteKey('tushare')}
+                        disabled={isSaving}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-2">
                     从 <a href="https://www.tushare.pro/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Tushare 官网</a> 获取
                   </p>
                 </div>
 
+                {testResults.tushare && (
+                  <Alert className={testResults.tushare.success ? 'border-green-500/20 bg-green-500/5' : 'border-red-500/20 bg-red-500/5'}>
+                    <AlertCircle className={`h-4 w-4 ${testResults.tushare.success ? 'text-green-600' : 'text-red-600'}`} />
+                    <AlertDescription className={testResults.tushare.success ? 'text-green-600' : 'text-red-600'}>
+                      {testResults.tushare.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
                 <Button
                   onClick={() => handleSave('tushare')}
-                  disabled={!isTushareConfigured || isSaving}
+                  disabled={!formData.tushareToken || isSaving}
                   className="w-full"
                 >
-                  {savedKeys['tushare'] ? '✓ 已保存' : '保存配置'}
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      保存中...
+                    </>
+                  ) : savedKeys['tushare'] ? (
+                    <>
+                      <Check className="w-4 h-4 mr-2" />
+                      已保存
+                    </>
+                  ) : (
+                    '保存配置'
+                  )}
                 </Button>
               </div>
             </Card>

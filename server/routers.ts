@@ -4,6 +4,16 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import { invokeLLM } from "./_core/llm";
+import { 
+  getAPIConfig, 
+  saveAPIConfig, 
+  updateAPIKey, 
+  deleteAPIKey,
+  deleteAllAPIConfigs,
+  hasAPIKey,
+  type APIConfigData 
+} from "./db-api-config";
+import { validateAPIKey, testAPIConnection, maskAPIKey } from "./_core/encryption";
 
 export const appRouter = router({
   system: systemRouter,
@@ -23,16 +33,32 @@ export const appRouter = router({
     // 获取用户的 API 配置
     getConfig: protectedProcedure.query(async ({ ctx }) => {
       try {
-        // TODO: 从数据库获取用户的 API 配置
+        const config = await getAPIConfig(ctx.user.id);
+
+        if (!config) {
+          return {
+            success: true,
+            data: {
+              deepseekKey: "",
+              deepseekUrl: "https://api.deepseek.com",
+              dashscopeKey: "",
+              tushareToken: "",
+              akshareEnabled: true,
+              baostockEnabled: true,
+            },
+          };
+        }
+
+        // 返回配置，但掩盖敏感信息
         return {
           success: true,
           data: {
-            deepseekKey: "",
-            deepseekUrl: "https://api.deepseek.com",
-            dashscopeKey: "",
-            tushareToken: "",
-            akshareEnabled: true,
-            baostockEnabled: true,
+            deepseekKey: config.deepseekKey ? maskAPIKey(config.deepseekKey) : "",
+            deepseekUrl: config.deepseekUrl || "https://api.deepseek.com",
+            dashscopeKey: config.dashscopeKey ? maskAPIKey(config.dashscopeKey) : "",
+            tushareToken: config.tushareToken ? maskAPIKey(config.tushareToken) : "",
+            akshareEnabled: config.akshareEnabled,
+            baostockEnabled: config.baostockEnabled,
           },
         };
       } catch (error) {
@@ -53,16 +79,161 @@ export const appRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         try {
-          // TODO: 保存到数据库
-          console.log("保存 API 配置:", { userId: ctx.user.id, ...input });
+          // 验证 API Key 格式
+          if (input.deepseekKey && !validateAPIKey(input.deepseekKey, 'deepseek')) {
+            throw new Error('DeepSeek API Key 格式不正确');
+          }
+          if (input.dashscopeKey && !validateAPIKey(input.dashscopeKey, 'dashscope')) {
+            throw new Error('通义千问 API Key 格式不正确');
+          }
+          if (input.tushareToken && !validateAPIKey(input.tushareToken, 'tushare')) {
+            throw new Error('Tushare Token 格式不正确');
+          }
+
+          // 测试 API 连接
+          const testResults: Record<string, any> = {};
           
+          if (input.deepseekKey) {
+            testResults.deepseek = await testAPIConnection(
+              'deepseek',
+              input.deepseekKey,
+              input.deepseekUrl
+            );
+          }
+
+          if (input.dashscopeKey) {
+            testResults.dashscope = await testAPIConnection('dashscope', input.dashscopeKey);
+          }
+
+          if (input.tushareToken) {
+            testResults.tushare = await testAPIConnection('tushare', input.tushareToken);
+          }
+
+          // 检查是否有连接失败
+          const failedTests = Object.entries(testResults)
+            .filter(([_, result]) => !result.success)
+            .map(([key, result]) => `${key}: ${result.message}`);
+
+          if (failedTests.length > 0) {
+            return {
+              success: false,
+              message: `连接测试失败: ${failedTests.join('; ')}`,
+              testResults,
+            };
+          }
+
+          // 保存配置
+          const configData: APIConfigData = {};
+          if (input.deepseekKey) configData.deepseekKey = input.deepseekKey;
+          if (input.deepseekUrl) configData.deepseekUrl = input.deepseekUrl;
+          if (input.dashscopeKey) configData.dashscopeKey = input.dashscopeKey;
+          if (input.tushareToken) configData.tushareToken = input.tushareToken;
+          if (input.akshareEnabled !== undefined) configData.akshareEnabled = input.akshareEnabled;
+          if (input.baostockEnabled !== undefined) configData.baostockEnabled = input.baostockEnabled;
+
+          await saveAPIConfig(ctx.user.id, configData);
+
           return {
             success: true,
             message: "配置已保存",
+            testResults,
           };
         } catch (error) {
           console.error("保存配置失败:", error);
-          throw new Error("保存配置失败");
+          throw new Error(error instanceof Error ? error.message : "保存配置失败");
+        }
+      }),
+
+    // 更新单个 API 密钥
+    updateKey: protectedProcedure
+      .input(z.object({
+        keyType: z.enum(['deepseek', 'dashscope', 'tushare']),
+        keyValue: z.string(),
+        apiUrl: z.string().optional(),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          // 验证 API Key 格式
+          if (!validateAPIKey(input.keyValue, input.keyType)) {
+            throw new Error(`${input.keyType} API Key 格式不正确`);
+          }
+
+          // 测试 API 连接
+          const testResult = await testAPIConnection(
+            input.keyType,
+            input.keyValue,
+            input.apiUrl
+          );
+
+          if (!testResult.success) {
+            return {
+              success: false,
+              message: testResult.message,
+            };
+          }
+
+          // 更新密钥
+          await updateAPIKey(ctx.user.id, input.keyType, input.keyValue);
+
+          return {
+            success: true,
+            message: `${input.keyType} 密钥已更新`,
+          };
+        } catch (error) {
+          console.error("更新密钥失败:", error);
+          throw new Error(error instanceof Error ? error.message : "更新密钥失败");
+        }
+      }),
+
+    // 删除单个 API 密钥
+    deleteKey: protectedProcedure
+      .input(z.object({
+        keyType: z.enum(['deepseek', 'dashscope', 'tushare']),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          await deleteAPIKey(ctx.user.id, input.keyType);
+
+          return {
+            success: true,
+            message: `${input.keyType} 密钥已删除`,
+          };
+        } catch (error) {
+          console.error("删除密钥失败:", error);
+          throw new Error("删除密钥失败");
+        }
+      }),
+
+    // 删除所有 API 配置
+    deleteAll: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        await deleteAllAPIConfigs(ctx.user.id);
+
+        return {
+          success: true,
+          message: "所有 API 配置已删除",
+        };
+      } catch (error) {
+        console.error("删除所有配置失败:", error);
+        throw new Error("删除所有配置失败");
+      }
+    }),
+
+    // 检查是否已配置特定 API
+    hasKey: protectedProcedure
+      .input(z.object({
+        keyType: z.enum(['deepseek', 'dashscope', 'tushare']),
+      }))
+      .query(async ({ input, ctx }) => {
+        try {
+          const has = await hasAPIKey(ctx.user.id, input.keyType);
+          return {
+            success: true,
+            has,
+          };
+        } catch (error) {
+          console.error("检查密钥失败:", error);
+          throw new Error("检查密钥失败");
         }
       }),
   }),
@@ -78,6 +249,14 @@ export const appRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         try {
+          // 检查是否已配置 LLM
+          const hasDeepseek = await hasAPIKey(ctx.user.id, 'deepseek');
+          const hasDashscope = await hasAPIKey(ctx.user.id, 'dashscope');
+
+          if (!hasDeepseek && !hasDashscope) {
+            throw new Error('请先配置 DeepSeek 或通义千问 API');
+          }
+
           const systemPrompt = `你是一个专业的金融分析师。请对以下股票进行深入分析。
           股票代码: ${input.stockCode}
           市场: ${input.market === "cn" ? "A股" : input.market === "hk" ? "港股" : "美股"}`;
@@ -99,15 +278,13 @@ export const appRouter = router({
             timestamp: new Date(),
           };
 
-          // TODO: 保存分析结果到数据库
-
           return {
             success: true,
             data: analysisResult,
           };
         } catch (error) {
           console.error("分析失败:", error);
-          throw new Error("分析过程中发生错误");
+          throw new Error(error instanceof Error ? error.message : "分析过程中发生错误");
         }
       }),
 
