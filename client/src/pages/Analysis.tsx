@@ -9,7 +9,7 @@ import {
   AlertCircle, Loader2, TrendingUp, TrendingDown, CheckCircle, Users, 
   MessageSquare, Shield, BarChart3, StopCircle, Save, Download, FileText, 
   History, Trash2, Eye, Sparkles, Clock, Target, AlertTriangle, 
-  ChevronRight, Search, Star, Zap, Brain, Scale, Menu
+  ChevronRight, Search, Star, Zap, Brain, Scale, Menu, RefreshCw
 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
@@ -57,14 +57,15 @@ export default function Analysis() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showMobileSearch, setShowMobileSearch] = useState(false);
   
-  const { 
+  const {
     isAnalyzing, 
     connectionStatus,
     progress, 
     result, 
     error, 
     startAnalysis, 
-    cancelAnalysis 
+    cancelAnalysis,
+    retryAnalysis,
   } = useSSEAnalysis();
 
   // tRPC mutations and queries
@@ -908,14 +909,12 @@ export default function Analysis() {
                   <div className={`h-2 w-2 rounded-full ${
                     connectionStatus === 'connected' ? 'bg-emerald-500 animate-pulse' :
                     connectionStatus === 'connecting' ? 'bg-yellow-500 animate-pulse' :
-                    connectionStatus === 'reconnecting' ? 'bg-orange-500 animate-pulse' :
                     connectionStatus === 'error' ? 'bg-red-500' :
                     'bg-gray-500'
                   }`} />
                   <span>{
                     connectionStatus === 'connected' ? '实时连接中' :
                     connectionStatus === 'connecting' ? '正在连接...' :
-                    connectionStatus === 'reconnecting' ? '重新连接中...' :
                     connectionStatus === 'error' ? '连接异常' :
                     '未连接'
                   }</span>
@@ -966,7 +965,18 @@ export default function Analysis() {
           {error && !isAnalyzing && (
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
-              <AlertDescription className="text-sm">{error}</AlertDescription>
+              <AlertDescription className="text-sm flex items-center justify-between gap-4">
+                <span>{error}</span>
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={retryAnalysis}
+                  className="shrink-0 border-destructive/50 hover:bg-destructive/10"
+                >
+                  <RefreshCw className="h-3 w-3 mr-1" />
+                  重试
+                </Button>
+              </AlertDescription>
             </Alert>
           )}
 
