@@ -14,6 +14,13 @@ import {
   type APIConfigData 
 } from "./db-api-config";
 import { validateAPIKey, testAPIConnection, maskAPIKey } from "./_core/encryption";
+import { 
+  callLLM, 
+  generateStockAnalysisPrompt, 
+  parseAnalysisResult,
+  type LLMMessage 
+} from "./_core/llm-providers";
+import { getStockInfo, getStockNews } from "./_core/stock-data";
 
 export const appRouter = router({
   system: systemRouter,
@@ -245,7 +252,7 @@ export const appRouter = router({
       .input(z.object({
         stockCode: z.string().min(1, "股票代码不能为空"),
         market: z.enum(["cn", "hk", "us"]),
-        llmProvider: z.enum(["deepseek", "dashscope", "openai"]).optional(),
+        llmProvider: z.enum(["deepseek", "dashscope"]).optional(),
       }))
       .mutation(async ({ input, ctx }) => {
         try {
@@ -257,30 +264,70 @@ export const appRouter = router({
             throw new Error('请先配置 DeepSeek 或通义千问 API');
           }
 
-          const systemPrompt = `你是一个专业的金融分析师。请对以下股票进行深入分析。
-          股票代码: ${input.stockCode}
-          市场: ${input.market === "cn" ? "A股" : input.market === "hk" ? "港股" : "美股"}`;
+          // 获取股票信息
+          const stockInfo = await getStockInfo(input.stockCode, input.market, ctx.user.id);
+          if (!stockInfo) {
+            throw new Error(`无法获取股票 ${input.stockCode} 的信息，请检查股票代码是否正确`);
+          }
 
-          const response = await invokeLLM({
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: `请分析股票 ${input.stockCode}，并给出投资建议。` },
-            ],
-          });
+          // 获取相关新闻
+          const news = await getStockNews(input.stockCode, input.market, 3);
 
-          const analysisResult = {
-            stockCode: input.stockCode,
-            market: input.market,
-            sentiment: "看多" as const,
-            confidence: 0.78,
-            recommendation: "买入" as const,
-            riskLevel: "中等" as const,
-            timestamp: new Date(),
-          };
+          // 生成分析提示词
+          const analysisPrompt = generateStockAnalysisPrompt(
+            input.stockCode,
+            stockInfo.name,
+            input.market,
+            stockInfo.currentPrice,
+            stockInfo.priceChange,
+            stockInfo.priceChangePercent,
+            stockInfo.volume,
+            stockInfo.marketCap,
+            stockInfo.peRatio,
+            stockInfo.pbRatio,
+            news.map(n => n.title)
+          );
+
+          // 调用 LLM
+          const messages: LLMMessage[] = [
+            {
+              role: 'system',
+              content: '你是一位资深的金融分析师，拥有 20 年以上的投资经验。请基于提供的数据进行专业的分析，给出明确的投资建议。',
+            },
+            {
+              role: 'user',
+              content: analysisPrompt,
+            },
+          ];
+
+          const llmResponse = await callLLM(
+            messages,
+            ctx.user.id,
+            input.llmProvider as 'deepseek' | 'dashscope' | undefined
+          );
+
+          // 解析分析结果
+          const analysisResult = parseAnalysisResult(llmResponse.content);
 
           return {
             success: true,
-            data: analysisResult,
+            data: {
+              stockCode: input.stockCode,
+              stockName: stockInfo.name,
+              market: input.market,
+              currentPrice: stockInfo.currentPrice,
+              priceChange: stockInfo.priceChange,
+              priceChangePercent: stockInfo.priceChangePercent,
+              sentiment: analysisResult.sentiment,
+              confidence: analysisResult.confidence,
+              recommendation: analysisResult.recommendation,
+              riskLevel: analysisResult.riskLevel,
+              analysis: analysisResult.analysis,
+              keyPoints: analysisResult.keyPoints,
+              llmProvider: llmResponse.provider,
+              timestamp: new Date(),
+              usage: llmResponse.usage,
+            },
           };
         } catch (error) {
           console.error("分析失败:", error);

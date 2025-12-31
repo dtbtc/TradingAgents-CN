@@ -2,38 +2,17 @@ import { useState } from 'react';
 import { useAuth } from '@/_core/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2, TrendingUp, BarChart3, Zap, ArrowRight, LogOut, Settings } from 'lucide-react';
+import { BarChart3, Zap, ArrowRight, LogOut, Settings, TrendingUp } from 'lucide-react';
 import { getLoginUrl } from '@/const';
 import { useLocation } from 'wouter';
+import APIConfig from './APIConfig';
+import Analysis from './Analysis';
 
 export default function Home() {
   const { user, isAuthenticated, logout } = useAuth();
-  const [stockCode, setStockCode] = useState('000001.SZ');
-  const [market, setMarket] = useState('cn');
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisResult, setAnalysisResult] = useState<any>(null);
-
+  const [currentTab, setCurrentTab] = useState('analyze');
   const [, navigate] = useLocation();
-
-  const handleAnalyze = async () => {
-    setIsAnalyzing(true);
-    // 模拟分析过程
-    setTimeout(() => {
-      setAnalysisResult({
-        stock: stockCode,
-        market: market,
-        sentiment: '看多',
-        confidence: 0.78,
-        recommendation: '买入',
-        riskLevel: '中等',
-        timestamp: new Date().toLocaleString(),
-      });
-      setIsAnalyzing(false);
-    }, 3000);
-  };
 
   if (!isAuthenticated) {
     return (
@@ -209,7 +188,7 @@ export default function Home() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => navigate('/api-config')}
+              onClick={() => setCurrentTab('config')}
               className="gap-2"
             >
               <Settings className="w-4 h-4" />
@@ -230,160 +209,33 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="container mx-auto px-4 py-12">
-          <Tabs defaultValue="analyze" className="w-full">
+        {currentTab === 'config' ? (
+          <APIConfig />
+        ) : (
+          <Tabs value={currentTab} onValueChange={setCurrentTab} className="w-full">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="analyze">分析</TabsTrigger>
               <TabsTrigger value="history">历史记录</TabsTrigger>
             </TabsList>
 
-          {/* Analyze Tab */}
-          <TabsContent value="analyze" className="space-y-6">
-            <Card className="p-8">
-              <h2 className="text-2xl font-bold text-foreground mb-6">
-                股票分析
-              </h2>
+            {/* Analyze Tab */}
+            <TabsContent value="analyze" className="space-y-6">
+              <Analysis />
+            </TabsContent>
 
-              <div className="grid md:grid-cols-3 gap-6 mb-8">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground">
-                    股票代码
-                  </label>
-                  <Input
-                    placeholder="例如: 000001.SZ"
-                    value={stockCode}
-                    onChange={(e) => setStockCode(e.target.value)}
-                    disabled={isAnalyzing}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground">
-                    市场
-                  </label>
-                  <Select value={market} onValueChange={setMarket} disabled={isAnalyzing}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="cn">A 股</SelectItem>
-                      <SelectItem value="hk">港股</SelectItem>
-                      <SelectItem value="us">美股</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex items-end">
-                  <Button
-                    onClick={handleAnalyze}
-                    disabled={isAnalyzing}
-                    className="w-full gap-2"
-                  >
-                    {isAnalyzing ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        分析中...
-                      </>
-                    ) : (
-                      <>
-                        <Zap className="w-4 h-4" />
-                        开始分析
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-
-              {isAnalyzing && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">分析进度</span>
-                      <span className="text-foreground">正在进行中...</span>
-                    </div>
-                    <div className="w-full bg-secondary rounded-full h-2">
-                      <div className="bg-primary h-2 rounded-full animate-pulse" style={{ width: '60%' }}></div>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    正在运行多智能体分析流程...
-                  </p>
-                </div>
-              )}
-            </Card>
-
-            {analysisResult && !isAnalyzing && (
-              <Card className="p-8 bg-gradient-to-br from-primary/5 to-accent/5">
-                <h3 className="text-xl font-bold text-foreground mb-6">
-                  分析结果
-                </h3>
-
-                <div className="grid md:grid-cols-2 gap-8">
-                  <div className="space-y-4">
-                    <div>
-                      <p className="text-sm text-muted-foreground">股票代码</p>
-                      <p className="text-lg font-semibold text-foreground">
-                        {analysisResult.stock}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">市场情绪</p>
-                      <p className="text-lg font-semibold text-green-600">
-                        {analysisResult.sentiment}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">信心度</p>
-                      <p className="text-lg font-semibold text-foreground">
-                        {(analysisResult.confidence * 100).toFixed(0)}%
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div>
-                      <p className="text-sm text-muted-foreground">投资建议</p>
-                      <p className="text-lg font-semibold text-green-600">
-                        {analysisResult.recommendation}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">风险等级</p>
-                      <p className="text-lg font-semibold text-foreground">
-                        {analysisResult.riskLevel}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">分析时间</p>
-                      <p className="text-sm text-foreground">
-                        {analysisResult.timestamp}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-6 border-t border-border">
-                  <Button variant="outline" className="w-full">
-                    导出报告
-                  </Button>
-                </div>
+            {/* History Tab */}
+            <TabsContent value="history" className="space-y-6">
+              <Card className="p-8">
+                <h2 className="text-2xl font-bold text-foreground mb-6">
+                  分析历史
+                </h2>
+                <p className="text-muted-foreground">
+                  您的分析历史将显示在这里
+                </p>
               </Card>
-            )}
-          </TabsContent>
-
-          {/* History Tab */}
-          <TabsContent value="history">
-            <Card className="p-8">
-              <h2 className="text-2xl font-bold text-foreground mb-6">
-                分析历史
-              </h2>
-              <p className="text-muted-foreground text-center py-12">
-                暂无分析历史记录
-              </p>
-            </Card>
-          </TabsContent>
-
-
-        </Tabs>
+            </TabsContent>
+          </Tabs>
+        )}
       </main>
     </div>
   );
