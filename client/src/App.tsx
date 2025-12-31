@@ -8,11 +8,9 @@ import Home from "./pages/Home";
 import APIConfig from "./pages/APIConfig";
 
 function Router() {
-  // make sure to consider if you need authentication function Router() {
   return (
     <Switch>
       <Route path={"/"} component={Home} />
-      <Route path={"/api-config"} component={APIConfig} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />

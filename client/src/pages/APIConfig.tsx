@@ -6,11 +6,15 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Eye, EyeOff, Check, AlertCircle, ExternalLink, Loader2, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Check, AlertCircle, ExternalLink, Loader2, Trash2, ArrowLeft } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
 import { toast } from 'sonner';
 
-export default function APIConfig() {
+interface APIConfigProps {
+  onBack?: () => void;
+}
+
+export default function APIConfig({ onBack }: APIConfigProps = {}) {
   const { user, isAuthenticated } = useAuth();
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -167,6 +171,19 @@ export default function APIConfig() {
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary py-12">
       <div className="container mx-auto px-4 max-w-4xl">
         <div className="mb-8">
+          {onBack && (
+            <div className="mb-4">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onBack}
+                className="gap-2"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                返回分析
+              </Button>
+            </div>
+          )}
           <h1 className="text-4xl font-bold text-foreground mb-2">API 配置</h1>
           <p className="text-muted-foreground">
             配置您的 LLM 提供商和数据源，以启用完整的分析功能

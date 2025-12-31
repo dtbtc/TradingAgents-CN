@@ -210,7 +210,7 @@ export default function Home() {
       {/* Main Content */}
       <main className="container mx-auto px-4 py-12">
         {currentTab === 'config' ? (
-          <APIConfig />
+          <APIConfig onBack={() => setCurrentTab('analyze')} />
         ) : (
           <Tabs value={currentTab} onValueChange={setCurrentTab} className="w-full">
             <TabsList className="grid w-full grid-cols-2">
