@@ -315,9 +315,19 @@ export async function deleteAllAPIConfigs(userId: number): Promise<void> {
 
 /**
  * 检查用户是否已配置特定的 API
+ * 测试版本：游客模式 (userId=0) 使用默认配置
  */
 export async function hasAPIKey(userId: number, keyType: 'deepseek' | 'dashscope' | 'tushare' | 'xuntou'): Promise<boolean> {
   try {
+    // 测试版本：游客模式使用默认 API 配置
+    if (userId === 0) {
+      // 游客模式默认使用 DeepSeek
+      if (keyType === 'deepseek') {
+        return true; // 使用预置的测试 API
+      }
+      return false;
+    }
+    
     const config = await getAPIConfig(userId);
     if (!config) {
       return false;
@@ -339,4 +349,19 @@ export async function hasAPIKey(userId: number, keyType: 'deepseek' | 'dashscope
     console.error('检查 API Key 失败:', error);
     return false;
   }
+}
+
+/**
+ * 获取默认测试 API 配置（游客模式使用）
+ */
+export function getDefaultTestConfig(): APIConfigResponse {
+  return {
+    userId: 0,
+    deepseekKey: process.env.DEFAULT_DEEPSEEK_KEY || '', // 从环境变量读取
+    deepseekUrl: 'https://api.deepseek.com',
+    xuntouEnabled: false,
+    xuntouPriority: 1,
+    akshareEnabled: true,
+    baostockEnabled: true,
+  };
 }

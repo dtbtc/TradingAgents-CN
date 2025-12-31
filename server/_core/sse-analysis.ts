@@ -76,7 +76,7 @@ export function createSSERouter(): Router {
         return;
       }
 
-      // 验证用户身份
+      // 验证用户身份（测试版本：允许游客访问）
       let userId: number | undefined;
       try {
         // 方法1: 使用 token 作为 session cookie 验证
@@ -102,24 +102,14 @@ export function createSSERouter(): Router {
           }
         }
         
+        // 测试版本：如果没有用户ID，使用游客模式（userId = 0 表示游客）
         if (!userId) {
-          sendEvent({
-            type: 'error',
-            data: { message: '用户认证失败，请重新登录' },
-            timestamp: Date.now(),
-          });
-          res.end();
-          return;
+          userId = 0; // 游客模式
+          console.log('[SSE] 游客模式访问');
         }
       } catch (err) {
-        console.error('[SSE] 认证失败:', err);
-        sendEvent({
-          type: 'error',
-          data: { message: '用户认证失败，请重新登录' },
-          timestamp: Date.now(),
-        });
-        res.end();
-        return;
+        console.error('[SSE] 认证失败，使用游客模式:', err);
+        userId = 0; // 游客模式
       }
 
       sendProgress('正在验证 API 配置...', 5);

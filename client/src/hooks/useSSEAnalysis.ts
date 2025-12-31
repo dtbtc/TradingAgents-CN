@@ -149,14 +149,14 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
       debateRounds: 0,
     });
 
-    // 获取用户信息
+    // 获取用户信息（测试版本：允许游客访问）
     const user = getUserFromStorage();
     const token = getCookie(COOKIE_NAME);
     
-    if (!user && !token) {
-      setError('用户未登录，请先登录');
-      setIsAnalyzing(false);
-      return;
+    // 测试版本：即使未登录也允许使用（游客模式）
+    const isGuestMode = !user && !token;
+    if (isGuestMode) {
+      console.log('[SSE] 游客模式访问');
     }
 
     // 构建 SSE URL
@@ -169,12 +169,15 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
     if (params.debateRounds) {
       url.searchParams.set('debateRounds', String(params.debateRounds));
     }
-    // 优先使用 cookie，如果没有则使用 userId
+    // 优先使用 cookie，如果没有则使用 userId，游客模式使用 userId=0
     if (token) {
       url.searchParams.set('token', token);
     }
     if (user) {
       url.searchParams.set('userId', String(user.id));
+    } else {
+      // 游客模式：使用 userId=0
+      url.searchParams.set('userId', '0');
     }
 
     // 使用 fetch + ReadableStream 处理 SSE（更好的错误处理）

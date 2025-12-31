@@ -1,5 +1,5 @@
 import { decryptData } from './encryption';
-import { getAPIConfig } from '../db-api-config';
+import { getAPIConfig, getDefaultTestConfig } from '../db-api-config';
 
 export interface LLMMessage {
   role: 'system' | 'user' | 'assistant';
@@ -26,7 +26,16 @@ export async function callDeepSeek(
   model: string = 'deepseek-chat'
 ): Promise<LLMResponse> {
   try {
-    const config = await getAPIConfig(userId);
+    // 测试版本：游客模式使用默认配置
+    let config;
+    if (userId === 0) {
+      config = getDefaultTestConfig();
+      // 从环境变量获取默认 API Key
+      config.deepseekKey = process.env.DEFAULT_DEEPSEEK_KEY || '';
+    } else {
+      config = await getAPIConfig(userId);
+    }
+    
     if (!config?.deepseekKey) {
       throw new Error('DeepSeek API Key 未配置');
     }
