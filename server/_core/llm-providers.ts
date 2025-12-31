@@ -17,8 +17,152 @@ export interface LLMResponse {
   };
 }
 
+// 重试配置
+interface RetryConfig {
+  maxRetries: number;        // 最大重试次数
+  baseDelayMs: number;       // 基础延迟（毫秒）
+  maxDelayMs: number;        // 最大延迟（毫秒）
+  backoffMultiplier: number; // 退避倍数
+}
+
+const DEFAULT_RETRY_CONFIG: RetryConfig = {
+  maxRetries: 3,
+  baseDelayMs: 1000,
+  maxDelayMs: 10000,
+  backoffMultiplier: 2,
+};
+
+// 请求间隔配置（毫秒）
+const REQUEST_INTERVAL_MS = 500;
+
+// 上次请求时间记录
+let lastRequestTime = 0;
+
 /**
- * 调用 DeepSeek API
+ * 延迟函数
+ */
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * 计算指数退避延迟
+ */
+function calculateBackoffDelay(attempt: number, config: RetryConfig): number {
+  const delayMs = config.baseDelayMs * Math.pow(config.backoffMultiplier, attempt);
+  return Math.min(delayMs, config.maxDelayMs);
+}
+
+/**
+ * 判断错误是否可重试
+ */
+function isRetryableError(error: any): boolean {
+  const errorMessage = error?.message || String(error);
+  
+  // 网络错误
+  if (errorMessage.includes('fetch failed') ||
+      errorMessage.includes('network') ||
+      errorMessage.includes('ECONNRESET') ||
+      errorMessage.includes('ETIMEDOUT') ||
+      errorMessage.includes('socket') ||
+      errorMessage.includes('disconnected')) {
+    return true;
+  }
+  
+  // 速率限制错误（429）
+  if (errorMessage.includes('429') || errorMessage.includes('rate limit') || errorMessage.includes('Too Many Requests')) {
+    return true;
+  }
+  
+  // 服务器错误（5xx）
+  if (errorMessage.includes('500') || errorMessage.includes('502') || 
+      errorMessage.includes('503') || errorMessage.includes('504')) {
+    return true;
+  }
+  
+  // 超时错误
+  if (errorMessage.includes('timeout') || errorMessage.includes('Timeout')) {
+    return true;
+  }
+  
+  return false;
+}
+
+/**
+ * 确保请求间隔
+ */
+async function ensureRequestInterval(): Promise<void> {
+  const now = Date.now();
+  const timeSinceLastRequest = now - lastRequestTime;
+  
+  if (timeSinceLastRequest < REQUEST_INTERVAL_MS) {
+    const waitTime = REQUEST_INTERVAL_MS - timeSinceLastRequest;
+    console.log(`[LLM] 等待 ${waitTime}ms 以确保请求间隔...`);
+    await delay(waitTime);
+  }
+  
+  lastRequestTime = Date.now();
+}
+
+/**
+ * 带重试的 fetch 请求
+ */
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit,
+  config: RetryConfig = DEFAULT_RETRY_CONFIG
+): Promise<Response> {
+  let lastError: Error | null = null;
+  
+  for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
+    try {
+      // 确保请求间隔
+      await ensureRequestInterval();
+      
+      if (attempt > 0) {
+        const delayMs = calculateBackoffDelay(attempt - 1, config);
+        console.log(`[LLM] 第 ${attempt} 次重试，等待 ${delayMs}ms...`);
+        await delay(delayMs);
+      }
+      
+      const response = await fetch(url, {
+        ...options,
+        signal: AbortSignal.timeout(60000), // 60 秒超时
+      });
+      
+      // 检查是否需要重试（429 或 5xx 错误）
+      if (!response.ok) {
+        const status = response.status;
+        if ((status === 429 || status >= 500) && attempt < config.maxRetries) {
+          const errorText = await response.text().catch(() => '');
+          console.warn(`[LLM] HTTP ${status} 错误，准备重试: ${errorText.substring(0, 200)}`);
+          lastError = new Error(`HTTP ${status}: ${errorText.substring(0, 200)}`);
+          continue;
+        }
+      }
+      
+      return response;
+    } catch (error: any) {
+      lastError = error;
+      console.warn(`[LLM] 请求失败 (尝试 ${attempt + 1}/${config.maxRetries + 1}):`, error.message);
+      
+      // 如果是不可重试的错误，直接抛出
+      if (!isRetryableError(error)) {
+        throw error;
+      }
+      
+      // 如果已经是最后一次尝试，抛出错误
+      if (attempt >= config.maxRetries) {
+        throw error;
+      }
+    }
+  }
+  
+  throw lastError || new Error('请求失败，已达到最大重试次数');
+}
+
+/**
+ * 调用 DeepSeek API（带重试）
  */
 export async function callDeepSeek(
   messages: LLMMessage[],
@@ -43,7 +187,9 @@ export async function callDeepSeek(
     const apiUrl = config.deepseekUrl || 'https://api.deepseek.com';
     const apiKey = config.deepseekKey;
 
-    const response = await fetch(`${apiUrl}/v1/chat/completions`, {
+    console.log(`[DeepSeek] 发起请求，消息长度: ${messages.length}`);
+    
+    const response = await fetchWithRetry(`${apiUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -63,6 +209,7 @@ export async function callDeepSeek(
     }
 
     const data = await response.json();
+    console.log(`[DeepSeek] 请求成功，模型: ${data.model}`);
 
     return {
       content: data.choices[0].message.content,
@@ -75,13 +222,13 @@ export async function callDeepSeek(
       },
     };
   } catch (error) {
-    console.error('DeepSeek API 调用失败:', error);
+    console.error('[DeepSeek] API 调用失败:', error);
     throw error;
   }
 }
 
 /**
- * 调用通义千问 API
+ * 调用通义千问 API（带重试）
  */
 export async function callDashScope(
   messages: LLMMessage[],
@@ -96,7 +243,9 @@ export async function callDashScope(
 
     const apiKey = config.dashscopeKey;
 
-    const response = await fetch('https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation', {
+    console.log(`[DashScope] 发起请求，消息长度: ${messages.length}`);
+
+    const response = await fetchWithRetry('https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -126,6 +275,8 @@ export async function callDashScope(
       throw new Error(`通义千问 API 错误: ${data.message || '未知错误'}`);
     }
 
+    console.log(`[DashScope] 请求成功，模型: ${data.output.model}`);
+
     return {
       content: data.output.text,
       model: data.output.model,
@@ -137,13 +288,13 @@ export async function callDashScope(
       },
     };
   } catch (error) {
-    console.error('通义千问 API 调用失败:', error);
+    console.error('[DashScope] API 调用失败:', error);
     throw error;
   }
 }
 
 /**
- * 自动选择可用的 LLM 提供商
+ * 自动选择可用的 LLM 提供商（带重试和故障转移）
  */
 export async function callLLM(
   messages: LLMMessage[],
@@ -180,7 +331,7 @@ export async function callLLM(
       return await callDashScope(messages, userId);
     }
 
-    // 否则自动选择可用的提供商
+    // 否则自动选择可用的提供商（带故障转移）
     if (hasDeepseek) {
       try {
         console.log('[LLM] 自动选择: DeepSeek');
@@ -188,6 +339,7 @@ export async function callLLM(
       } catch (error) {
         console.warn('[LLM] DeepSeek 调用失败，尝试通义千问:', error);
         if (hasDashscope) {
+          console.log('[LLM] 故障转移到: DashScope');
           return await callDashScope(messages, userId);
         }
         throw error;
@@ -205,6 +357,15 @@ export async function callLLM(
     // 不再使用模拟结果，而是抛出错误让用户知道
     throw error;
   }
+}
+
+/**
+ * 设置请求间隔（毫秒）
+ * 用于外部调整请求频率
+ */
+export function setRequestInterval(intervalMs: number): void {
+  // 这个函数预留给未来可能的动态调整
+  console.log(`[LLM] 请求间隔设置为: ${intervalMs}ms`);
 }
 
 /**

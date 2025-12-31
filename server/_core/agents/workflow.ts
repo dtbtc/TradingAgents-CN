@@ -48,6 +48,17 @@ export interface WorkflowOptions {
   enableParallelAnalysis?: boolean;
   timeoutMs?: number;
   callbacks?: WorkflowCallbacks;
+  agentIntervalMs?: number; // 智能体调用间隔（毫秒）
+}
+
+// 默认智能体调用间隔（毫秒）
+const DEFAULT_AGENT_INTERVAL_MS = 800;
+
+/**
+ * 延迟函数
+ */
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /**
@@ -61,9 +72,20 @@ export class TradingWorkflow {
     this.options = {
       maxDebateRounds: options.maxDebateRounds ?? 2,
       enableParallelAnalysis: options.enableParallelAnalysis ?? true,
-      timeoutMs: options.timeoutMs ?? 120000,
+      timeoutMs: options.timeoutMs ?? 180000, // 增加到 3 分钟
       callbacks: options.callbacks ?? {},
+      agentIntervalMs: options.agentIntervalMs ?? DEFAULT_AGENT_INTERVAL_MS,
     };
+  }
+  
+  /**
+   * 在智能体调用之间添加间隔
+   */
+  private async waitBetweenAgents(): Promise<void> {
+    if (this.options.agentIntervalMs > 0) {
+      console.log(`[Workflow] 等待 ${this.options.agentIntervalMs}ms 后继续...`);
+      await delay(this.options.agentIntervalMs);
+    }
   }
   
   /**
@@ -79,6 +101,8 @@ export class TradingWorkflow {
     // 初始化状态
     let state = createInitialState(stockCode, market, stockData, llmProvider);
     state.maxDebateRounds = this.options.maxDebateRounds;
+    
+    console.log(`[Workflow] 开始分析 ${stockCode}，辩论轮数: ${state.maxDebateRounds}，智能体间隔: ${this.options.agentIntervalMs}ms`);
     
     try {
       // 阶段 1: 分析师分析
@@ -105,9 +129,12 @@ export class TradingWorkflow {
       
       this.setPhase(WorkflowPhase.COMPLETE, state);
       
+      console.log(`[Workflow] 分析完成 ${stockCode}`);
+      
       return { state, recommendation };
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
+      console.error(`[Workflow] 分析失败:`, err.message);
       this.options.callbacks.onError?.(err, this.currentPhase);
       throw error;
     }
@@ -119,7 +146,7 @@ export class TradingWorkflow {
   private async runAnalysisPhase(state: TradingState, userId: number): Promise<TradingState> {
     this.setPhase(WorkflowPhase.ANALYSIS, state);
     
-    // 并行执行所有分析师
+    // 分析师列表
     const analysts = [
       { agent: marketAnalyst, field: 'marketAnalysis' as const },
       { agent: fundamentalsAnalyst, field: 'fundamentalsAnalysis' as const },
@@ -128,13 +155,19 @@ export class TradingWorkflow {
     ];
     
     if (this.options.enableParallelAnalysis) {
-      // 并行执行
+      // 并行执行（注意：并行时 LLM 重试机制会自动处理限流）
+      console.log('[Workflow] 并行执行分析师...');
       const results = await Promise.all(
         analysts.map(async ({ agent, field }) => {
           this.options.callbacks.onAgentStart?.(agent.name, state);
-          const result = await agent.execute(state, userId);
-          this.options.callbacks.onAgentComplete?.(agent.name, result.output, result.state);
-          return { field, output: result.output, state: result.state };
+          try {
+            const result = await agent.execute(state, userId);
+            this.options.callbacks.onAgentComplete?.(agent.name, result.output, result.state);
+            return { field, output: result.output, state: result.state, success: true };
+          } catch (error) {
+            console.error(`[Workflow] ${agent.name} 执行失败:`, error);
+            return { field, output: `分析失败: ${error}`, state, success: false };
+          }
         })
       );
       
@@ -143,13 +176,27 @@ export class TradingWorkflow {
         (state as any)[field] = output;
       }
     } else {
-      // 串行执行
-      for (const { agent, field } of analysts) {
+      // 串行执行（带间隔）
+      console.log('[Workflow] 串行执行分析师...');
+      for (let i = 0; i < analysts.length; i++) {
+        const { agent, field } = analysts[i];
+        
+        // 非首个智能体前添加间隔
+        if (i > 0) {
+          await this.waitBetweenAgents();
+        }
+        
         this.options.callbacks.onAgentStart?.(agent.name, state);
-        const result = await agent.execute(state, userId);
-        (state as any)[field] = result.output;
-        state = result.state;
-        this.options.callbacks.onAgentComplete?.(agent.name, result.output, state);
+        try {
+          const result = await agent.execute(state, userId);
+          (state as any)[field] = result.output;
+          state = result.state;
+          this.options.callbacks.onAgentComplete?.(agent.name, result.output, state);
+        } catch (error) {
+          console.error(`[Workflow] ${agent.name} 执行失败:`, error);
+          (state as any)[field] = `分析失败: ${error}`;
+          // 继续执行其他分析师
+        }
       }
     }
     
@@ -164,18 +211,30 @@ export class TradingWorkflow {
     this.setPhase(WorkflowPhase.RESEARCH, state);
     
     // 多头研究员
+    await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(bullResearcher.name, state);
-    const bullResult = await bullResearcher.execute(state, userId);
-    state.bullArguments = bullResult.output;
-    state = bullResult.state;
-    this.options.callbacks.onAgentComplete?.(bullResearcher.name, bullResult.output, state);
+    try {
+      const bullResult = await bullResearcher.execute(state, userId);
+      state.bullArguments = bullResult.output;
+      state = bullResult.state;
+      this.options.callbacks.onAgentComplete?.(bullResearcher.name, bullResult.output, state);
+    } catch (error) {
+      console.error(`[Workflow] ${bullResearcher.name} 执行失败:`, error);
+      state.bullArguments = `分析失败: ${error}`;
+    }
     
     // 空头研究员
+    await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(bearResearcher.name, state);
-    const bearResult = await bearResearcher.execute(state, userId);
-    state.bearArguments = bearResult.output;
-    state = bearResult.state;
-    this.options.callbacks.onAgentComplete?.(bearResearcher.name, bearResult.output, state);
+    try {
+      const bearResult = await bearResearcher.execute(state, userId);
+      state.bearArguments = bearResult.output;
+      state = bearResult.state;
+      this.options.callbacks.onAgentComplete?.(bearResearcher.name, bearResult.output, state);
+    } catch (error) {
+      console.error(`[Workflow] ${bearResearcher.name} 执行失败:`, error);
+      state.bearArguments = `分析失败: ${error}`;
+    }
     
     this.options.callbacks.onPhaseComplete?.(WorkflowPhase.RESEARCH, state);
     return state;
@@ -189,18 +248,33 @@ export class TradingWorkflow {
     
     for (let round = 1; round <= state.maxDebateRounds; round++) {
       state.currentDebateRound = round;
+      console.log(`[Workflow] 辩论第 ${round}/${state.maxDebateRounds} 轮`);
       
       // 多头反驳
+      await this.waitBetweenAgents();
       this.options.callbacks.onAgentStart?.(`${bullResearcher.name} (第${round}轮辩论)`, state);
-      const bullResult = await bullResearcher.execute(state, userId);
-      const bullArgument = bullResult.output;
-      state = bullResult.state;
+      let bullArgument = '';
+      try {
+        const bullResult = await bullResearcher.execute(state, userId);
+        bullArgument = bullResult.output;
+        state = bullResult.state;
+      } catch (error) {
+        console.error(`[Workflow] 多头研究员第${round}轮辩论失败:`, error);
+        bullArgument = `辩论失败: ${error}`;
+      }
       
       // 空头反驳
+      await this.waitBetweenAgents();
       this.options.callbacks.onAgentStart?.(`${bearResearcher.name} (第${round}轮辩论)`, state);
-      const bearResult = await bearResearcher.execute(state, userId);
-      const bearArgument = bearResult.output;
-      state = bearResult.state;
+      let bearArgument = '';
+      try {
+        const bearResult = await bearResearcher.execute(state, userId);
+        bearArgument = bearResult.output;
+        state = bearResult.state;
+      } catch (error) {
+        console.error(`[Workflow] 空头研究员第${round}轮辩论失败:`, error);
+        bearArgument = `辩论失败: ${error}`;
+      }
       
       // 记录辩论轮次
       const debateRound: DebateRound = {
@@ -227,11 +301,17 @@ export class TradingWorkflow {
   private async runDecisionPhase(state: TradingState, userId: number): Promise<TradingState> {
     this.setPhase(WorkflowPhase.DECISION, state);
     
+    await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(researchManager.name, state);
-    const result = await researchManager.execute(state, userId);
-    state.managerDecision = result.output;
-    state = result.state;
-    this.options.callbacks.onAgentComplete?.(researchManager.name, result.output, state);
+    try {
+      const result = await researchManager.execute(state, userId);
+      state.managerDecision = result.output;
+      state = result.state;
+      this.options.callbacks.onAgentComplete?.(researchManager.name, result.output, state);
+    } catch (error) {
+      console.error(`[Workflow] ${researchManager.name} 执行失败:`, error);
+      state.managerDecision = `决策失败: ${error}`;
+    }
     
     this.options.callbacks.onPhaseComplete?.(WorkflowPhase.DECISION, state);
     return state;
@@ -243,11 +323,20 @@ export class TradingWorkflow {
   private async runExecutionPhase(state: TradingState, userId: number): Promise<TradingState> {
     this.setPhase(WorkflowPhase.EXECUTION, state);
     
+    await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(trader.name, state);
-    const result = await trader.execute(state, userId);
-    state.tradingPlan = trader.parseTradingPlan(result.output, state.stockData.price);
-    state = result.state;
-    this.options.callbacks.onAgentComplete?.(trader.name, result.output, state);
+    try {
+      const result = await trader.execute(state, userId);
+      state.tradingPlan = trader.parseTradingPlan(result.output, state.stockData.price);
+      state = result.state;
+      this.options.callbacks.onAgentComplete?.(trader.name, result.output, state);
+    } catch (error) {
+      console.error(`[Workflow] ${trader.name} 执行失败:`, error);
+      state.tradingPlan = {
+        action: 'hold',
+        reasoning: `交易计划生成失败: ${error}`,
+      };
+    }
     
     this.options.callbacks.onPhaseComplete?.(WorkflowPhase.EXECUTION, state);
     return state;
@@ -259,11 +348,21 @@ export class TradingWorkflow {
   private async runRiskPhase(state: TradingState, userId: number): Promise<TradingState> {
     this.setPhase(WorkflowPhase.RISK, state);
     
+    await this.waitBetweenAgents();
     this.options.callbacks.onAgentStart?.(riskManager.name, state);
-    const result = await riskManager.execute(state, userId);
-    state.riskAssessment = riskManager.parseRiskAssessment(result.output);
-    state = result.state;
-    this.options.callbacks.onAgentComplete?.(riskManager.name, result.output, state);
+    try {
+      const result = await riskManager.execute(state, userId);
+      state.riskAssessment = riskManager.parseRiskAssessment(result.output);
+      state = result.state;
+      this.options.callbacks.onAgentComplete?.(riskManager.name, result.output, state);
+    } catch (error) {
+      console.error(`[Workflow] ${riskManager.name} 执行失败:`, error);
+      state.riskAssessment = {
+        level: RiskLevel.MEDIUM,
+        factors: [`风险评估失败: ${error}`],
+        mitigations: [],
+      };
+    }
     
     this.options.callbacks.onPhaseComplete?.(WorkflowPhase.RISK, state);
     return state;
@@ -315,6 +414,7 @@ export interface AnalyzeOptions {
   callbacks?: WorkflowCallbacks;
   maxDebateRounds?: number; // 辩论轮数，默认 2，范围 1-3
   enableParallelAnalysis?: boolean; // 是否并行分析
+  agentIntervalMs?: number; // 智能体调用间隔（毫秒）
 }
 
 /**
@@ -342,8 +442,9 @@ export async function analyzeStock(
   
   const workflow = createTradingWorkflow({
     maxDebateRounds,
-    enableParallelAnalysis: analyzeOptions.enableParallelAnalysis ?? false, // 串行执行以便更好地跟踪进度
+    enableParallelAnalysis: analyzeOptions.enableParallelAnalysis ?? false, // 串行执行以便更好地跟踪进度和避免限流
     callbacks: analyzeOptions.callbacks,
+    agentIntervalMs: analyzeOptions.agentIntervalMs ?? DEFAULT_AGENT_INTERVAL_MS,
   });
   
   return workflow.execute(stockCode, market, stockData, llmProvider, userId);
