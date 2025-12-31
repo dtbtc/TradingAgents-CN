@@ -131,7 +131,7 @@ export async function getStockInfoFromYahooAPI(
         region: market === 'cn' ? 'CN' : market === 'hk' ? 'HK' : 'US',
         interval: '1d',
         range: '5d',
-        includeAdjustedClose: true,
+        includeAdjustedClose: 'true', // API 要求字符串类型
       },
     }) as any;
 
