@@ -5,6 +5,7 @@ import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { createSSERouter } from "./sse-analysis";
+import { createExportRouter } from "./report-export";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
@@ -39,6 +40,9 @@ async function startServer() {
   
   // SSE 分析端点
   app.use('/api/sse', createSSERouter());
+  
+  // 报告导出端点
+  app.use('/api/export', createExportRouter());
   // tRPC API
   app.use(
     "/api/trpc",

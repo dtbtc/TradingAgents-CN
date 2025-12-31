@@ -15,6 +15,7 @@ import {
   Recommendation,
   Sentiment,
   RiskLevel,
+  type AnalyzeOptions,
 } from './agents';
 import { callLLM, generateStockAnalysisPrompt, parseAnalysisResult, type LLMMessage } from './llm-providers';
 import { sdk } from './sdk';
@@ -62,6 +63,7 @@ export function createSSERouter(): Router {
       const useMultiAgent = req.query.useMultiAgent === 'true';
       const token = req.query.token as string;
       const userIdParam = req.query.userId as string;
+      const debateRoundsParam = req.query.debateRounds as string; // 辩论轮数（1-3）
 
       // 验证参数
       if (!stockCode || !market) {
@@ -205,14 +207,15 @@ export function createSSERouter(): Router {
           '交易员': 'Trader',
         };
 
+        // 解析辩论轮数
+        const debateRounds = debateRoundsParam ? Math.min(3, Math.max(1, parseInt(debateRoundsParam, 10) || 2)) : 2;
+        
+        sendProgress(`配置: ${debateRounds} 轮辩论`, 22);
+
         // 执行多智能体分析
-        const { state, recommendation } = await multiAgentAnalyze(
-          stockCode,
-          market,
-          stockData,
-          llmProvider,
-          userId,
-          {
+        const analyzeOptions: AnalyzeOptions = {
+          maxDebateRounds: debateRounds,
+          callbacks: {
             onPhaseStart: (phase, s) => {
               sendEvent({
                 type: 'phase_start',
@@ -247,14 +250,26 @@ export function createSSERouter(): Router {
                 type: 'debate_round',
                 data: { 
                   round, 
+                  totalRounds: debateRounds,
                   bullPreview: bull.substring(0, 150),
                   bearPreview: bear.substring(0, 150),
                 },
                 timestamp: Date.now(),
               });
-              sendProgress(`辩论第 ${round} 轮完成`, 60 + round * 5);
+              // 根据辩论轮数计算进度
+              const debateProgress = 60 + (round / debateRounds) * 15;
+              sendProgress(`辩论第 ${round}/${debateRounds} 轮完成`, debateProgress);
             },
-          }
+          },
+        };
+        
+        const { state, recommendation } = await multiAgentAnalyze(
+          stockCode,
+          market,
+          stockData,
+          llmProvider,
+          userId,
+          analyzeOptions
         );
 
         // 转换推荐结果为前端格式
@@ -312,6 +327,7 @@ export function createSSERouter(): Router {
                 bullArguments: state.bullArguments,
                 bearArguments: state.bearArguments,
                 debateRounds: state.debateRounds,
+                debateRoundsConfig: debateRounds,
                 managerDecision: state.managerDecision,
                 tradingPlan: state.tradingPlan,
                 riskAssessment: state.riskAssessment,

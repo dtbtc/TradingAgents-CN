@@ -63,3 +63,62 @@ export const stockAnalyses = mysqlTable("stockAnalyses", {
 
 export type StockAnalysis = typeof stockAnalyses.$inferSelect;
 export type InsertStockAnalysis = typeof stockAnalyses.$inferInsert;
+
+// 分析历史记录表 - 完整保存多智能体分析结果
+export const analysisHistory = mysqlTable("analysisHistory", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  
+  // 股票基本信息
+  stockCode: varchar("stockCode", { length: 20 }).notNull(),
+  stockName: varchar("stockName", { length: 100 }),
+  market: varchar("market", { length: 10 }).notNull(), // 'cn', 'hk', 'us'
+  
+  // 分析配置
+  llmProvider: varchar("llmProvider", { length: 20 }).notNull(), // 'deepseek', 'dashscope'
+  useMultiAgent: int("useMultiAgent").default(1).notNull(), // 0: 单智能体, 1: 多智能体
+  debateRounds: int("debateRounds").default(2).notNull(), // 辩论轮数
+  
+  // 分析时的股票数据
+  currentPrice: varchar("currentPrice", { length: 20 }),
+  priceChange: varchar("priceChange", { length: 20 }),
+  priceChangePercent: varchar("priceChangePercent", { length: 20 }),
+  
+  // 分析结果摘要
+  sentiment: varchar("sentiment", { length: 20 }), // '看多', '看空', '中立'
+  recommendation: varchar("recommendation", { length: 20 }), // '买入', '卖出', '持有'
+  riskLevel: varchar("riskLevel", { length: 20 }), // '低', '中等', '高'
+  confidence: int("confidence"), // 0-100
+  
+  // 关键要点
+  keyPoints: text("keyPoints"), // JSON 数组
+  
+  // 完整分析结果 (JSON)
+  fullAnalysis: text("fullAnalysis"), // 包含所有智能体分析结果
+  
+  // 各智能体分析结果 (JSON)
+  marketAnalysis: text("marketAnalysis"),
+  fundamentalAnalysis: text("fundamentalAnalysis"),
+  newsAnalysis: text("newsAnalysis"),
+  socialAnalysis: text("socialAnalysis"),
+  bullAnalysis: text("bullAnalysis"),
+  bearAnalysis: text("bearAnalysis"),
+  
+  // 辩论记录 (JSON)
+  debateHistory: text("debateHistory"),
+  
+  // 最终决策
+  researchDecision: text("researchDecision"),
+  tradingPlan: text("tradingPlan"),
+  riskAssessment: text("riskAssessment"),
+  
+  // 分析耗时（秒）
+  analysisDuration: int("analysisDuration"),
+  
+  // 时间戳
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type AnalysisHistory = typeof analysisHistory.$inferSelect;
+export type InsertAnalysisHistory = typeof analysisHistory.$inferInsert;

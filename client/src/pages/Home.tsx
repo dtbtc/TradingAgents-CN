@@ -212,29 +212,7 @@ export default function Home() {
         {currentTab === 'config' ? (
           <APIConfig onBack={() => setCurrentTab('analyze')} />
         ) : (
-          <Tabs value={currentTab} onValueChange={setCurrentTab} className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="analyze">分析</TabsTrigger>
-              <TabsTrigger value="history">历史记录</TabsTrigger>
-            </TabsList>
-
-            {/* Analyze Tab */}
-            <TabsContent value="analyze" className="space-y-6">
-              <Analysis />
-            </TabsContent>
-
-            {/* History Tab */}
-            <TabsContent value="history" className="space-y-6">
-              <Card className="p-8">
-                <h2 className="text-2xl font-bold text-foreground mb-6">
-                  分析历史
-                </h2>
-                <p className="text-muted-foreground">
-                  您的分析历史将显示在这里
-                </p>
-              </Card>
-            </TabsContent>
-          </Tabs>
+          <Analysis />
         )}
       </main>
     </div>

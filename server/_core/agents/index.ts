@@ -51,4 +51,4 @@ export {
   WorkflowPhase,
 } from './workflow';
 
-export type { WorkflowCallbacks, WorkflowOptions } from './workflow';
+export type { WorkflowCallbacks, WorkflowOptions, AnalyzeOptions } from './workflow';

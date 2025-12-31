@@ -69,6 +69,7 @@ export interface AnalysisParams {
   market: 'cn' | 'hk' | 'us';
   llmProvider: 'deepseek' | 'dashscope';
   useMultiAgent: boolean;
+  debateRounds?: number; // 辩论轮数，默认 2，范围 1-3
 }
 
 // Hook 返回类型
@@ -164,6 +165,10 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
     url.searchParams.set('market', params.market);
     url.searchParams.set('llmProvider', params.llmProvider);
     url.searchParams.set('useMultiAgent', String(params.useMultiAgent));
+    // 辩论轮数
+    if (params.debateRounds) {
+      url.searchParams.set('debateRounds', String(params.debateRounds));
+    }
     // 优先使用 cookie，如果没有则使用 userId
     if (token) {
       url.searchParams.set('token', token);

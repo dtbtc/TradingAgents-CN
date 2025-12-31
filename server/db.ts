@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, analysisHistory, InsertAnalysisHistory, AnalysisHistory } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,7 +89,132 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ==================== 分析历史记录操作 ====================
+
+// 保存分析历史记录
+export async function saveAnalysisHistory(data: InsertAnalysisHistory): Promise<number | null> {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot save analysis history: database not available");
+    return null;
+  }
+
+  try {
+    const result = await db.insert(analysisHistory).values(data);
+    return result[0].insertId;
+  } catch (error) {
+    console.error("[Database] Failed to save analysis history:", error);
+    throw error;
+  }
+}
+
+// 获取用户的分析历史记录列表
+export async function getAnalysisHistoryList(
+  userId: number,
+  limit: number = 20,
+  offset: number = 0
+): Promise<AnalysisHistory[]> {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot get analysis history: database not available");
+    return [];
+  }
+
+  try {
+    const result = await db
+      .select()
+      .from(analysisHistory)
+      .where(eq(analysisHistory.userId, userId))
+      .orderBy(desc(analysisHistory.createdAt))
+      .limit(limit)
+      .offset(offset);
+    return result;
+  } catch (error) {
+    console.error("[Database] Failed to get analysis history list:", error);
+    return [];
+  }
+}
+
+// 获取单个分析历史记录详情
+export async function getAnalysisHistoryById(
+  id: number,
+  userId: number
+): Promise<AnalysisHistory | null> {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot get analysis history: database not available");
+    return null;
+  }
+
+  try {
+    const result = await db
+      .select()
+      .from(analysisHistory)
+      .where(eq(analysisHistory.id, id))
+      .limit(1);
+    
+    if (result.length === 0) return null;
+    
+    // 验证用户权限
+    if (result[0].userId !== userId) {
+      console.warn("[Database] User does not have permission to access this analysis");
+      return null;
+    }
+    
+    return result[0];
+  } catch (error) {
+    console.error("[Database] Failed to get analysis history:", error);
+    return null;
+  }
+}
+
+// 删除分析历史记录
+export async function deleteAnalysisHistory(
+  id: number,
+  userId: number
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot delete analysis history: database not available");
+    return false;
+  }
+
+  try {
+    // 先验证用户权限
+    const existing = await getAnalysisHistoryById(id, userId);
+    if (!existing) {
+      return false;
+    }
+    
+    await db.delete(analysisHistory).where(eq(analysisHistory.id, id));
+    return true;
+  } catch (error) {
+    console.error("[Database] Failed to delete analysis history:", error);
+    return false;
+  }
+}
+
+// 获取用户分析历史记录总数
+export async function getAnalysisHistoryCount(userId: number): Promise<number> {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot count analysis history: database not available");
+    return 0;
+  }
+
+  try {
+    const result = await db
+      .select()
+      .from(analysisHistory)
+      .where(eq(analysisHistory.userId, userId));
+    return result.length;
+  } catch (error) {
+    console.error("[Database] Failed to count analysis history:", error);
+    return 0;
+  }
+}
+
+// ==================== 用户操作 ====================
 
 export async function getUserById(id: number) {
   const db = await getDb();

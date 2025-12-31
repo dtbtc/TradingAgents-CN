@@ -309,6 +309,15 @@ export function createTradingWorkflow(options?: WorkflowOptions): TradingWorkflo
 }
 
 /**
+ * 分析配置选项
+ */
+export interface AnalyzeOptions {
+  callbacks?: WorkflowCallbacks;
+  maxDebateRounds?: number; // 辩论轮数，默认 2，范围 1-3
+  enableParallelAnalysis?: boolean; // 是否并行分析
+}
+
+/**
  * 简化的分析函数
  */
 export async function analyzeStock(
@@ -317,12 +326,24 @@ export async function analyzeStock(
   stockData: StockData,
   llmProvider: string,
   userId: number,
-  callbacks?: WorkflowCallbacks
+  options?: AnalyzeOptions | WorkflowCallbacks
 ): Promise<{ state: TradingState; recommendation: FinalRecommendation }> {
+  // 兼容旧的 callbacks 参数格式
+  let analyzeOptions: AnalyzeOptions;
+  if (options && 'onPhaseStart' in options) {
+    // 旧格式：直接传入 callbacks
+    analyzeOptions = { callbacks: options as WorkflowCallbacks };
+  } else {
+    analyzeOptions = (options as AnalyzeOptions) || {};
+  }
+  
+  // 验证辩论轮数范围
+  const maxDebateRounds = Math.min(3, Math.max(1, analyzeOptions.maxDebateRounds ?? 2));
+  
   const workflow = createTradingWorkflow({
-    maxDebateRounds: 2,
-    enableParallelAnalysis: false, // 串行执行以便更好地跟踪进度
-    callbacks,
+    maxDebateRounds,
+    enableParallelAnalysis: analyzeOptions.enableParallelAnalysis ?? false, // 串行执行以便更好地跟踪进度
+    callbacks: analyzeOptions.callbacks,
   });
   
   return workflow.execute(stockCode, market, stockData, llmProvider, userId);

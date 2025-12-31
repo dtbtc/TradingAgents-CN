@@ -22,6 +22,13 @@
       "when": 1767189641838,
       "tag": "0002_sloppy_zeigeist",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1767195057648,
+      "tag": "0003_harsh_turbo",
+      "breakpoints": true
     }
   ]
 }

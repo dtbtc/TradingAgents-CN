@@ -31,6 +31,13 @@ import {
   Sentiment,
   RiskLevel,
 } from "./_core/agents";
+import {
+  saveAnalysisHistory,
+  getAnalysisHistoryList,
+  getAnalysisHistoryById,
+  deleteAnalysisHistory,
+  getAnalysisHistoryCount,
+} from "./db";
 
 export const appRouter = router({
   system: systemRouter,
@@ -456,37 +463,197 @@ export const appRouter = router({
         }
       }),
 
-    // 获取分析历史
-    getHistory: protectedProcedure.query(async ({ ctx }) => {
-      try {
-        // TODO: 从数据库获取用户的分析历史
-        return {
-          success: true,
-          data: [],
-        };
-      } catch (error) {
-        console.error("获取历史失败:", error);
-        throw new Error("获取历史失败");
-      }
-    }),
+    // 获取分析历史列表
+    getHistory: protectedProcedure
+      .input(z.object({
+        limit: z.number().min(1).max(100).optional().default(20),
+        offset: z.number().min(0).optional().default(0),
+      }).optional())
+      .query(async ({ ctx, input }) => {
+        try {
+          const limit = input?.limit ?? 20;
+          const offset = input?.offset ?? 0;
+          
+          const [history, total] = await Promise.all([
+            getAnalysisHistoryList(ctx.user.id, limit, offset),
+            getAnalysisHistoryCount(ctx.user.id),
+          ]);
+          
+          return {
+            success: true,
+            data: history.map(h => ({
+              id: h.id,
+              stockCode: h.stockCode,
+              stockName: h.stockName,
+              market: h.market,
+              llmProvider: h.llmProvider,
+              useMultiAgent: h.useMultiAgent === 1,
+              debateRounds: h.debateRounds,
+              currentPrice: h.currentPrice,
+              priceChange: h.priceChange,
+              priceChangePercent: h.priceChangePercent,
+              sentiment: h.sentiment,
+              recommendation: h.recommendation,
+              riskLevel: h.riskLevel,
+              confidence: h.confidence,
+              analysisDuration: h.analysisDuration,
+              createdAt: h.createdAt.toISOString(),
+            })),
+            total,
+            limit,
+            offset,
+          };
+        } catch (error) {
+          console.error("获取历史失败:", error);
+          throw new Error("获取历史失败");
+        }
+      }),
+
+    // 获取单个分析历史详情
+    getHistoryDetail: protectedProcedure
+      .input(z.object({
+        id: z.number(),
+      }))
+      .query(async ({ ctx, input }) => {
+        try {
+          const history = await getAnalysisHistoryById(input.id, ctx.user.id);
+          
+          if (!history) {
+            throw new Error("分析记录不存在或无权访问");
+          }
+          
+          return {
+            success: true,
+            data: {
+              id: history.id,
+              stockCode: history.stockCode,
+              stockName: history.stockName,
+              market: history.market,
+              llmProvider: history.llmProvider,
+              useMultiAgent: history.useMultiAgent === 1,
+              debateRounds: history.debateRounds,
+              currentPrice: history.currentPrice,
+              priceChange: history.priceChange,
+              priceChangePercent: history.priceChangePercent,
+              sentiment: history.sentiment,
+              recommendation: history.recommendation,
+              riskLevel: history.riskLevel,
+              confidence: history.confidence,
+              keyPoints: history.keyPoints ? JSON.parse(history.keyPoints) : [],
+              fullAnalysis: history.fullAnalysis ? JSON.parse(history.fullAnalysis) : null,
+              marketAnalysis: history.marketAnalysis ? JSON.parse(history.marketAnalysis) : null,
+              fundamentalAnalysis: history.fundamentalAnalysis ? JSON.parse(history.fundamentalAnalysis) : null,
+              newsAnalysis: history.newsAnalysis ? JSON.parse(history.newsAnalysis) : null,
+              socialAnalysis: history.socialAnalysis ? JSON.parse(history.socialAnalysis) : null,
+              bullAnalysis: history.bullAnalysis ? JSON.parse(history.bullAnalysis) : null,
+              bearAnalysis: history.bearAnalysis ? JSON.parse(history.bearAnalysis) : null,
+              debateHistory: history.debateHistory ? JSON.parse(history.debateHistory) : null,
+              researchDecision: history.researchDecision ? JSON.parse(history.researchDecision) : null,
+              tradingPlan: history.tradingPlan ? JSON.parse(history.tradingPlan) : null,
+              riskAssessment: history.riskAssessment ? JSON.parse(history.riskAssessment) : null,
+              analysisDuration: history.analysisDuration,
+              createdAt: history.createdAt.toISOString(),
+            },
+          };
+        } catch (error) {
+          console.error("获取历史详情失败:", error);
+          throw new Error(error instanceof Error ? error.message : "获取历史详情失败");
+        }
+      }),
 
     // 保存分析结果
     saveAnalysis: protectedProcedure
       .input(z.object({
         stockCode: z.string(),
-        market: z.string(),
-        result: z.any(),
+        stockName: z.string().optional(),
+        market: z.enum(["cn", "hk", "us"]),
+        llmProvider: z.enum(["deepseek", "dashscope"]),
+        useMultiAgent: z.boolean(),
+        debateRounds: z.number().optional().default(2),
+        currentPrice: z.string().optional(),
+        priceChange: z.string().optional(),
+        priceChangePercent: z.string().optional(),
+        sentiment: z.string().optional(),
+        recommendation: z.string().optional(),
+        riskLevel: z.string().optional(),
+        confidence: z.number().optional(),
+        keyPoints: z.array(z.string()).optional(),
+        fullAnalysis: z.any().optional(),
+        marketAnalysis: z.any().optional(),
+        fundamentalAnalysis: z.any().optional(),
+        newsAnalysis: z.any().optional(),
+        socialAnalysis: z.any().optional(),
+        bullAnalysis: z.any().optional(),
+        bearAnalysis: z.any().optional(),
+        debateHistory: z.any().optional(),
+        researchDecision: z.any().optional(),
+        tradingPlan: z.any().optional(),
+        riskAssessment: z.any().optional(),
+        analysisDuration: z.number().optional(),
       }))
       .mutation(async ({ input, ctx }) => {
         try {
-          // TODO: 保存到数据库
+          const id = await saveAnalysisHistory({
+            userId: ctx.user.id,
+            stockCode: input.stockCode,
+            stockName: input.stockName,
+            market: input.market,
+            llmProvider: input.llmProvider,
+            useMultiAgent: input.useMultiAgent ? 1 : 0,
+            debateRounds: input.debateRounds,
+            currentPrice: input.currentPrice,
+            priceChange: input.priceChange,
+            priceChangePercent: input.priceChangePercent,
+            sentiment: input.sentiment,
+            recommendation: input.recommendation,
+            riskLevel: input.riskLevel,
+            confidence: input.confidence,
+            keyPoints: input.keyPoints ? JSON.stringify(input.keyPoints) : null,
+            fullAnalysis: input.fullAnalysis ? JSON.stringify(input.fullAnalysis) : null,
+            marketAnalysis: input.marketAnalysis ? JSON.stringify(input.marketAnalysis) : null,
+            fundamentalAnalysis: input.fundamentalAnalysis ? JSON.stringify(input.fundamentalAnalysis) : null,
+            newsAnalysis: input.newsAnalysis ? JSON.stringify(input.newsAnalysis) : null,
+            socialAnalysis: input.socialAnalysis ? JSON.stringify(input.socialAnalysis) : null,
+            bullAnalysis: input.bullAnalysis ? JSON.stringify(input.bullAnalysis) : null,
+            bearAnalysis: input.bearAnalysis ? JSON.stringify(input.bearAnalysis) : null,
+            debateHistory: input.debateHistory ? JSON.stringify(input.debateHistory) : null,
+            researchDecision: input.researchDecision ? JSON.stringify(input.researchDecision) : null,
+            tradingPlan: input.tradingPlan ? JSON.stringify(input.tradingPlan) : null,
+            riskAssessment: input.riskAssessment ? JSON.stringify(input.riskAssessment) : null,
+            analysisDuration: input.analysisDuration,
+          });
+          
           return {
             success: true,
             message: "分析结果已保存",
+            id,
           };
         } catch (error) {
           console.error("保存失败:", error);
           throw new Error("保存失败");
+        }
+      }),
+
+    // 删除分析历史记录
+    deleteHistory: protectedProcedure
+      .input(z.object({
+        id: z.number(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        try {
+          const success = await deleteAnalysisHistory(input.id, ctx.user.id);
+          
+          if (!success) {
+            throw new Error("删除失败，记录不存在或无权删除");
+          }
+          
+          return {
+            success: true,
+            message: "分析记录已删除",
+          };
+        } catch (error) {
+          console.error("删除失败:", error);
+          throw new Error(error instanceof Error ? error.message : "删除失败");
         }
       }),
   }),
