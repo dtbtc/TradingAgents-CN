@@ -105,3 +105,13 @@ temp/
 *.db
 *.sqlite
 *.sqlite3
+
+# Test files and logs
+test-*.md
+test-*.mjs
+test-*.js
+
+# Sensitive data
+*.key
+*.pem
+*.cert
