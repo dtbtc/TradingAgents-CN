@@ -22,7 +22,6 @@ import { Slider } from '@/components/ui/slider';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSSEAnalysis, type AnalysisResult } from '@/hooks/useSSEAnalysis';
-import { AgentThinkingPanel } from '@/components/AgentThinkingPanel';
 import { trpc } from '@/lib/trpc';
 
 // 热门股票快捷选择
@@ -64,7 +63,6 @@ export default function Analysis() {
     progress, 
     result, 
     error, 
-    agentThinking,
     startAnalysis, 
     cancelAnalysis,
     retryAnalysis,
@@ -942,20 +940,6 @@ export default function Analysis() {
                         </Badge>
                       ))}
                     </div>
-                  </div>
-                )}
-
-                {/* 智能体思考过程展示 */}
-                {agentThinking.size > 0 && (
-                  <div className="space-y-2">
-                    {Array.from(agentThinking.entries()).map(([agentName, content]) => (
-                      <AgentThinkingPanel
-                        key={agentName}
-                        agentName={agentName}
-                        content={content}
-                        isActive={progress.currentAgent === agentName}
-                      />
-                    ))}
                   </div>
                 )}
 

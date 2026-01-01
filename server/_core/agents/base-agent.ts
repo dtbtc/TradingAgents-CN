@@ -46,13 +46,8 @@ export abstract class BaseAgent {
   
   /**
    * 执行智能体任务
-   * @param onThinking - 可选的思考过程回调函数
    */
-  async execute(
-    state: TradingState, 
-    userId: number,
-    onThinking?: (chunk: string) => void
-  ): Promise<{ state: TradingState; output: string }> {
+  async execute(state: TradingState, userId: number): Promise<{ state: TradingState; output: string }> {
     const userPrompt = this.buildUserPrompt(state);
     
     // 构建消息
@@ -64,7 +59,7 @@ export abstract class BaseAgent {
     try {
       // 根据 llmProvider 选择提供商
       const provider = state.llmProvider === 'dashscope' ? 'dashscope' : 'deepseek';
-      const response = await callLLM(messages, userId, provider, onThinking);
+      const response = await callLLM(messages, userId, provider);
       
       const output = this.parseResponse(response);
       

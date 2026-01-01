@@ -10,7 +10,7 @@ import { COOKIE_NAME } from '@/const';
 
 // SSE 事件类型
 export interface SSEEvent {
-  type: 'progress' | 'agent_start' | 'agent_complete' | 'agent_thinking' | 'debate_round' | 'phase_start' | 'phase_complete' | 'result' | 'error';
+  type: 'progress' | 'agent_start' | 'agent_complete' | 'debate_round' | 'phase_start' | 'phase_complete' | 'result' | 'error';
   data: any;
   timestamp: number;
 }
@@ -79,12 +79,6 @@ export interface AnalysisParams {
   debateRounds?: number;
 }
 
-// 智能体思考过程状态
-export interface AgentThinkingState {
-  agentName: string;
-  content: string; // 累积的思考内容
-}
-
 // Hook 返回类型
 export interface UseSSEAnalysisReturn {
   isAnalyzing: boolean;
@@ -92,7 +86,6 @@ export interface UseSSEAnalysisReturn {
   progress: ProgressState;
   result: AnalysisResult | null;
   error: string | null;
-  agentThinking: Map<string, string>; // 智能体名 -> 思考内容
   startAnalysis: (params: AnalysisParams) => void;
   cancelAnalysis: () => void;
   retryAnalysis: () => void; // 新增：手动重试
@@ -135,7 +128,6 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
   });
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [agentThinking, setAgentThinking] = useState<Map<string, string>>(new Map());
   
   const abortControllerRef = useRef<AbortController | null>(null);
   const paramsRef = useRef<AnalysisParams | null>(null);
@@ -162,7 +154,6 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
     // 重置状态
     setResult(null);
     setError(null);
-    setAgentThinking(new Map()); // 清空思考过程
     setIsAnalyzing(true);
     setConnectionStatus('connecting');
     setProgress({
@@ -245,17 +236,6 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
             completedAgents: [...prev.completedAgents, event.data.agentName],
             message: `${event.data.agentName} 分析完成`,
           }));
-          break;
-
-        case 'agent_thinking':
-          // 实时更新智能体思考过程
-          setAgentThinking(prev => {
-            const newMap = new Map(prev);
-            const agentName = event.data.agentName;
-            const currentContent = newMap.get(agentName) || '';
-            newMap.set(agentName, currentContent + event.data.chunk);
-            return newMap;
-          });
           break;
 
         case 'debate_round':
@@ -381,7 +361,6 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
     progress,
     result,
     error,
-    agentThinking,
     startAnalysis,
     cancelAnalysis,
     retryAnalysis,

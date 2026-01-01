@@ -23,7 +23,7 @@ import * as db from '../db';
 
 // SSE 事件类型
 export interface SSEEvent {
-  type: 'progress' | 'agent_start' | 'agent_complete' | 'agent_thinking' | 'debate_round' | 'phase_start' | 'phase_complete' | 'result' | 'error';
+  type: 'progress' | 'agent_start' | 'agent_complete' | 'debate_round' | 'phase_start' | 'phase_complete' | 'result' | 'error';
   data: any;
   timestamp: number;
 }
@@ -258,14 +258,6 @@ export function createSSERouter(): Router {
               const isResearcher = agentName.includes('研究员');
               const timeHint = isResearcher ? '（需要综合分析，请稍候...）' : '';
               sendProgress(`${agentName} 正在分析...${timeHint}`);
-            },
-            onAgentThinking: (agentName, chunk) => {
-              // 实时推送智能体思考过程
-              sendEvent({
-                type: 'agent_thinking',
-                data: { agentName, chunk },
-                timestamp: Date.now(),
-              });
             },
             onAgentComplete: (agentName, output, s) => {
               sendEvent({
