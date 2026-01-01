@@ -5,7 +5,7 @@
  * 简化版本：移除复杂的自动重连机制，依赖服务端心跳保持连接
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { COOKIE_NAME } from '@/const';
 
 // SSE 事件类型
@@ -354,6 +354,18 @@ export function useSSEAnalysis(): UseSSEAnalysisReturn {
       executeAnalysis(paramsRef.current);
     }
   }, [executeAnalysis]);
+
+  // 组件卸载时清理连接
+  useEffect(() => {
+    return () => {
+      // 只在组件真正卸载时取消分析
+      if (abortControllerRef.current) {
+        console.log('[SSE] 组件卸载，取消分析');
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
 
   return {
     isAnalyzing,
