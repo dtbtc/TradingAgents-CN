@@ -17,6 +17,9 @@ export interface LLMResponse {
   };
 }
 
+// 流式输出回调函数类型
+export type StreamCallback = (chunk: string) => void;
+
 // 重试配置
 interface RetryConfig {
   maxRetries: number;        // 最大重试次数
@@ -170,11 +173,13 @@ async function fetchWithRetry(
 
 /**
  * 调用 DeepSeek API（带重试）
+ * @param onStream - 可选的流式输出回调函数
  */
 export async function callDeepSeek(
   messages: LLMMessage[],
   userId: number,
-  model: string = 'deepseek-chat'
+  model: string = 'deepseek-chat',
+  onStream?: StreamCallback
 ): Promise<LLMResponse> {
   try {
     // 测试版本：游客模式使用默认配置
@@ -207,6 +212,7 @@ export async function callDeepSeek(
         messages,
         temperature: 0.7,
         max_tokens: 3000, // 增加 token 限制，确保完整分析
+        stream: !!onStream, // 如果提供了回调函数，启用流式输出
       }),
     });
 
@@ -215,6 +221,55 @@ export async function callDeepSeek(
       throw new Error(`DeepSeek API 错误: ${response.status} - ${error.error?.message || response.statusText}`);
     }
 
+    // 如果是流式输出
+    if (onStream && response.body) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let fullContent = '';
+      let buffer = '';
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || ''; // 保留最后一行不完整的数据
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed === 'data: [DONE]') continue;
+            if (!trimmed.startsWith('data: ')) continue;
+
+            try {
+              const jsonStr = trimmed.slice(6); // 移除 'data: ' 前缀
+              const parsed = JSON.parse(jsonStr);
+              const delta = parsed.choices?.[0]?.delta?.content;
+              
+              if (delta) {
+                fullContent += delta;
+                onStream(delta); // 调用回调函数
+              }
+            } catch (e) {
+              // 忽略解析错误
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      console.log(`[DeepSeek] 流式请求成功，总长度: ${fullContent.length}`);
+
+      return {
+        content: fullContent,
+        model,
+        provider: 'deepseek',
+      };
+    }
+
+    // 非流式输出
     const data = await response.json();
     console.log(`[DeepSeek] 请求成功，模型: ${data.model}`);
 
@@ -302,11 +357,13 @@ export async function callDashScope(
 
 /**
  * 自动选择可用的 LLM 提供商（带重试和故障转移）
+ * @param onStream - 可选的流式输出回调函数
  */
 export async function callLLM(
   messages: LLMMessage[],
   userId: number,
-  preferredProvider?: 'deepseek' | 'dashscope'
+  preferredProvider?: 'deepseek' | 'dashscope',
+  onStream?: StreamCallback
 ): Promise<LLMResponse> {
   try {
     // 测试版本：游客模式 (userId=0) 使用默认配置
@@ -331,7 +388,7 @@ export async function callLLM(
     // 如果指定了首选提供商，优先使用
     if (preferredProvider === 'deepseek' && hasDeepseek) {
       console.log('[LLM] 使用首选提供商: DeepSeek');
-      return await callDeepSeek(messages, userId);
+      return await callDeepSeek(messages, userId, 'deepseek-chat', onStream);
     }
     if (preferredProvider === 'dashscope' && hasDashscope) {
       console.log('[LLM] 使用首选提供商: DashScope');
@@ -342,7 +399,7 @@ export async function callLLM(
     if (hasDeepseek) {
       try {
         console.log('[LLM] 自动选择: DeepSeek');
-        return await callDeepSeek(messages, userId);
+        return await callDeepSeek(messages, userId, 'deepseek-chat', onStream);
       } catch (error) {
         console.warn('[LLM] DeepSeek 调用失败，尝试通义千问:', error);
         if (hasDashscope) {

@@ -38,6 +38,7 @@ export interface WorkflowCallbacks {
   onPhaseComplete?: (phase: WorkflowPhase, state: TradingState) => void;
   onAgentStart?: (agentName: string, state: TradingState) => void;
   onAgentComplete?: (agentName: string, output: string, state: TradingState) => void;
+  onAgentThinking?: (agentName: string, chunk: string) => void; // 智能体思考过程流式输出
   onDebateRound?: (round: number, bull: string, bear: string) => void;
   onError?: (error: Error, phase: WorkflowPhase) => void;
 }
@@ -200,7 +201,9 @@ export class TradingWorkflow {
         analysts.map(async ({ agent, field }) => {
           this.options.callbacks.onAgentStart?.(agent.name, state);
           try {
-            const result = await agent.execute(state, userId);
+            const result = await agent.execute(state, userId, (chunk) => {
+              this.options.callbacks.onAgentThinking?.(agent.name, chunk);
+            });
             this.options.callbacks.onAgentComplete?.(agent.name, result.output, result.state);
             return { field, output: result.output, state: result.state, success: true };
           } catch (error) {
@@ -227,7 +230,9 @@ export class TradingWorkflow {
         
         this.options.callbacks.onAgentStart?.(agent.name, state);
         try {
-          const result = await agent.execute(state, userId);
+          const result = await agent.execute(state, userId, (chunk) => {
+            this.options.callbacks.onAgentThinking?.(agent.name, chunk);
+          });
           (state as any)[field] = result.output;
           state = result.state;
           this.options.callbacks.onAgentComplete?.(agent.name, result.output, state);
@@ -257,7 +262,9 @@ export class TradingWorkflow {
     const bullStartTime = Date.now();
     try {
       const bullResult = await Promise.race([
-        bullResearcher.execute(state, userId),
+        bullResearcher.execute(state, userId, (chunk) => {
+          this.options.callbacks.onAgentThinking?.(bullResearcher.name, chunk);
+        }),
         new Promise<never>((_, reject) => 
           setTimeout(() => reject(new Error('多头研究员分析超时')), 60000)
         )
@@ -277,7 +284,9 @@ export class TradingWorkflow {
     const bearStartTime = Date.now();
     try {
       const bearResult = await Promise.race([
-        bearResearcher.execute(state, userId),
+        bearResearcher.execute(state, userId, (chunk) => {
+          this.options.callbacks.onAgentThinking?.(bearResearcher.name, chunk);
+        }),
         new Promise<never>((_, reject) => 
           setTimeout(() => reject(new Error('空头研究员分析超时')), 60000)
         )
