@@ -39,6 +39,15 @@ export function createSSERouter(): Router {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // 禁用 nginx 缓冲
+
+    // 【关键修复】禁用 Node.js 的响应缓冲 (Nagle 算法)
+    // 这确保了即使是微小的心跳数据包也能被立即发送，防止代理超时断开连接
+    // 此修复解决了生产环境中分析中后期卡住的问题
+    if (req.socket) {
+      req.socket.setNoDelay(true);
+      console.log('[SSE] Nagle 算法已禁用，强制实时刷新。');
+    }
+
     res.flushHeaders();
 
     // 发送 SSE 事件的辅助函数
